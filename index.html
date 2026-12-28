@@ -180,9 +180,9 @@
     const movementKeys = new Set(["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"]);
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     const guards = [
-      { x: -85, z: 390, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 105, z: 540, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 0, z: 730, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
+      { x: -85, z: 390, spawnX: -85, spawnZ: 390, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 105, z: 540, spawnX: 105, spawnZ: 540, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 0, z: 730, spawnX: 0, spawnZ: 730, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
     ];
     let positionDisplay;
     let combatStatus;
