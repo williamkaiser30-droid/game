@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Fantasy Explorer - p5.js</title>
+  <title>3D Fantasy Explorer - First Person</title>
   <style>
     * { box-sizing: border-box; }
 
@@ -100,7 +100,7 @@
       <div id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</div>
     </header>
 
-    <div class="scene" aria-label="Three-dimensional p5.js scene. Use the keyboard to move the adventurer across the ground and through the air.">
+    <div class="scene" aria-label="First-person p5.js scene. Use the keyboard to move the ranger and drag to look around.">
       <div id="game"></div>
     </div>
 
@@ -108,25 +108,23 @@
       <div>
         Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
         <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down.
-        Drag to orbit; the camera zooms out as you move. <kbd>R</kbd> resets.
+        Drag to look around; the view widens while moving. <kbd>R</kbd> resets.
       </div>
-      <button id="reset" type="button">Reset explorer</button>
+      <button id="reset" type="button">Reset ranger</button>
     </div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
     const bound = 180;
-    const cameraBaseDistance = 360;
-    const cameraShoulderOffset = 65;
-    const cameraLookAhead = 45;
+    const baseFieldOfView = Math.PI / 3;
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
     let isMoving = false;
     let isTranslating = false;
     let cameraOrbit = 0;
-    let cameraPitch = 0.4;
-    let cameraDistance = cameraBaseDistance;
+    let cameraPitch = 0.18;
+    let cameraFieldOfView = baseFieldOfView;
     let springCamera;
 
     function setup() {
@@ -146,7 +144,7 @@
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
       drawGround();
-      drawExplorer();
+      drawRangerHands();
     }
 
     function moveExplorer() {
@@ -159,10 +157,11 @@
       if (keyIsDown(65)) { position.yaw -= turnStep; isMoving = true; }
       if (keyIsDown(68)) { position.yaw += turnStep; isMoving = true; }
 
-      const forwardX = Math.sin(position.yaw);
-      const forwardZ = Math.cos(position.yaw);
-      const rightX = Math.cos(position.yaw);
-      const rightZ = -Math.sin(position.yaw);
+      const viewYaw = position.yaw + cameraOrbit;
+      const forwardX = Math.sin(viewYaw);
+      const forwardZ = Math.cos(viewYaw);
+      const rightX = Math.cos(viewYaw);
+      const rightZ = -Math.sin(viewYaw);
 
       if (keyIsDown(87)) {
         position.x += forwardX * step;
@@ -199,26 +198,24 @@
 
     function updateCamera() {
       const elapsed = Math.min(deltaTime / 1000, 0.05);
-      const spring = 1 - Math.exp(-8 * elapsed);
-      const targetDistance = cameraBaseDistance + (isTranslating ? 85 : 0);
-      cameraDistance = lerp(cameraDistance, targetDistance, spring);
-
-      const cameraYaw = position.yaw + cameraOrbit;
-      const forwardX = Math.sin(cameraYaw);
-      const forwardZ = Math.cos(cameraYaw);
-      const rightX = Math.cos(cameraYaw);
-      const rightZ = -Math.sin(cameraYaw);
-      const targetY = -position.height - 72;
-      const targetX = position.x + Math.sin(position.yaw) * cameraLookAhead;
-      const targetZ = position.z + Math.cos(position.yaw) * cameraLookAhead;
-      const horizontalDistance = cameraDistance * Math.cos(cameraPitch);
+      const spring = 1 - Math.exp(-14 * elapsed);
+      const viewYaw = position.yaw + cameraOrbit;
+      const directionX = Math.sin(viewYaw) * Math.cos(cameraPitch);
+      const directionY = Math.sin(cameraPitch);
+      const directionZ = Math.cos(viewYaw) * Math.cos(cameraPitch);
+      const headBob = isMoving ? Math.sin(frameCount * 0.2) * 2 : 0;
+      const eye = {
+        x: position.x,
+        y: -position.height - 130 + headBob,
+        z: position.z
+      };
       const desiredCamera = {
-        x: position.x - forwardX * horizontalDistance + rightX * cameraShoulderOffset,
-        y: targetY - cameraDistance * Math.sin(cameraPitch),
-        z: position.z - forwardZ * horizontalDistance + rightZ * cameraShoulderOffset,
-        targetX,
-        targetY,
-        targetZ
+        x: eye.x,
+        y: eye.y,
+        z: eye.z,
+        targetX: eye.x + directionX * 200,
+        targetY: eye.y + directionY * 200,
+        targetZ: eye.z + directionZ * 200
       };
 
       if (!springCamera) {
@@ -229,6 +226,9 @@
         }
       }
 
+      const targetFieldOfView = baseFieldOfView + (isTranslating ? 0.08 : 0);
+      cameraFieldOfView = lerp(cameraFieldOfView, targetFieldOfView, spring);
+      perspective(cameraFieldOfView, width / height, 0.1, 3000);
       camera(
         springCamera.x, springCamera.y, springCamera.z,
         springCamera.targetX, springCamera.targetY, springCamera.targetZ,
@@ -255,128 +255,49 @@
       pop();
     }
 
-    function drawExplorer() {
-      const stride = isMoving ? Math.sin(frameCount * 0.2) * 0.28 : 0;
+    function drawRangerHands() {
+      const viewYaw = position.yaw + cameraOrbit;
+      const handBob = isMoving ? Math.sin(frameCount * 0.2) * 3 : 0;
 
       push();
-      translate(position.x, -position.height, position.z);
-      rotateY(position.yaw);
+      translate(springCamera.x, springCamera.y, springCamera.z);
+      rotateY(viewYaw);
+      rotateX(-cameraPitch);
 
       push();
-      translate(0, -1, 0);
-      rotateX(HALF_PI);
-      noStroke();
-      fill(28, 43, 29, 90);
-      ellipse(0, 0, 58, 34);
+      translate(-30, 85 + handBob, 58);
+      rotateZ(-0.25);
+      ambientMaterial(43, 91, 57);
+      box(20, 76, 24);
+      translate(0, 33, 5);
+      ambientMaterial(120, 78, 47);
+      box(21, 13, 26);
+      translate(0, 12, 5);
+      ambientMaterial(61, 48, 37);
+      ellipsoid(10, 10, 14);
       pop();
 
       push();
-      translate(0, -78, -14);
-      ambientMaterial(34, 76, 83);
-      box(40, 62, 10);
+      translate(30, 85 + handBob, 58);
+      rotateZ(0.25);
+      ambientMaterial(43, 91, 57);
+      box(20, 76, 24);
+      translate(0, 33, 5);
+      ambientMaterial(120, 78, 47);
+      box(21, 13, 26);
+      translate(0, 12, 5);
+      ambientMaterial(61, 48, 37);
+      ellipsoid(10, 10, 14);
       pop();
 
       push();
-      translate(0, -82, -23);
-      ambientMaterial(139, 94, 54);
-      box(30, 38, 18);
+      translate(39, 72 + handBob, 84);
+      ambientMaterial(115, 77, 43);
+      cylinder(3, 112);
+      translate(0, -57, 0);
+      ambientMaterial(181, 145, 79);
+      sphere(6);
       pop();
-
-      push();
-      translate(0, -78, 0);
-      rotateZ(isMoving ? Math.sin(frameCount * 0.2) * 0.035 : 0);
-      ambientMaterial(38, 133, 117);
-      box(36, 48, 26);
-
-      push();
-      translate(0, 5, 14);
-      ambientMaterial(192, 146, 73);
-      box(38, 8, 3);
-      pop();
-
-      push();
-      translate(0, -7, 14);
-      rotateZ(-0.22);
-      ambientMaterial(218, 190, 130);
-      box(5, 37, 3);
-      pop();
-
-      push();
-      translate(0, -7, 14);
-      rotateZ(0.22);
-      ambientMaterial(218, 190, 130);
-      box(5, 37, 3);
-      pop();
-      pop();
-
-      push();
-      translate(0, -108, 0);
-      ambientMaterial(192, 146, 73);
-      box(22, 12, 22);
-      pop();
-
-      push();
-      translate(0, -129, 2);
-      ambientMaterial(222, 174, 133);
-      ellipsoid(15, 19, 14);
-
-      push();
-      translate(0, -12, -4);
-      ambientMaterial(116, 63, 40);
-      ellipsoid(16, 10, 16);
-      pop();
-
-      push();
-      translate(-13, -2, -1);
-      ambientMaterial(116, 63, 40);
-      ellipsoid(5, 14, 8);
-      pop();
-      push();
-      translate(13, -2, -1);
-      ambientMaterial(116, 63, 40);
-      ellipsoid(5, 14, 8);
-      pop();
-
-      push();
-      translate(-5, -2, 13);
-      ambientMaterial(48, 43, 36);
-      sphere(2.2);
-      pop();
-      push();
-      translate(5, -2, 13);
-      ambientMaterial(48, 43, 36);
-      sphere(2.2);
-      pop();
-      pop();
-
-      drawArm(-27, stride);
-      drawArm(27, -stride);
-      drawLeg(-10, -stride);
-      drawLeg(10, stride);
-      pop();
-    }
-
-    function drawArm(x, swing) {
-      push();
-      translate(x, -91, 0);
-      rotateZ((x < 0 ? 0.18 : -0.18) + swing);
-      ambientMaterial(38, 133, 117);
-      box(14, 38, 17);
-      translate(0, 23, 1);
-      ambientMaterial(222, 174, 133);
-      sphere(7);
-      pop();
-    }
-
-    function drawLeg(x, swing) {
-      push();
-      translate(x, -39, 0);
-      rotateZ(swing);
-      ambientMaterial(57, 69, 81);
-      box(15, 38, 19);
-      translate(0, 21, 4);
-      ambientMaterial(92, 57, 38);
-      box(19, 12, 28);
       pop();
     }
 
@@ -390,8 +311,8 @@
       position.z = 0;
       position.yaw = 0;
       cameraOrbit = 0;
-      cameraPitch = 0.4;
-      cameraDistance = cameraBaseDistance;
+      cameraPitch = 0.18;
+      cameraFieldOfView = baseFieldOfView;
       springCamera = null;
       updatePositionDisplay();
     }
@@ -409,7 +330,7 @@
 
     function mouseDragged() {
       cameraOrbit -= (mouseX - pmouseX) * 0.006;
-      cameraPitch = constrain(cameraPitch + (mouseY - pmouseY) * 0.004, 0.12, 0.9);
+      cameraPitch = constrain(cameraPitch + (mouseY - pmouseY) * 0.004, -0.45, 0.65);
       return false;
     }
 
