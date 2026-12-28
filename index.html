@@ -37,6 +37,7 @@
     }
 
     .scene {
+      position: relative;
       height: min(62vh, 500px);
       min-height: 300px;
       overflow: hidden;
@@ -51,6 +52,31 @@
       width: 100%;
       height: 100%;
     }
+
+    .pause-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #08101dcc;
+      text-align: center;
+    }
+
+    .pause-overlay[hidden] { display: none; }
+
+    .pause-card {
+      max-width: 420px;
+      padding: 24px;
+      border: 1px solid #52617e;
+      border-radius: 14px;
+      background: #111b2cee;
+      box-shadow: 0 12px 40px #0008;
+    }
+
+    .pause-card h2 { margin: 0 0 8px; }
+    .pause-card p { margin: 0 0 16px; color: #cbd5e1; }
 
     .help {
       display: flex;
@@ -100,15 +126,22 @@
       <div id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</div>
     </header>
 
-    <div class="scene" aria-label="First-person p5.js scene. Use the keyboard to move the ranger and drag to look around.">
+    <div class="scene" aria-label="First-person p5.js scene. Click to play, move the mouse to look, and press Escape to pause.">
       <div id="game"></div>
+      <div class="pause-overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="pause-card">
+          <h2 id="pause-title">Ready to explore?</h2>
+          <p id="pause-message">Click to capture the mouse. Move it to look around; press Escape to pause and release the cursor.</p>
+          <button id="play-button" type="button">Click to play</button>
+        </div>
+      </div>
     </div>
 
     <div class="help">
       <div>
         Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
         <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down.
-        Drag to look around; the view widens while moving. <kbd>R</kbd> resets.
+        Mouse to look; <kbd>Esc</kbd> pauses. <kbd>R</kbd> resets.
       </div>
       <button id="reset" type="button">Reset ranger</button>
     </div>
@@ -120,33 +153,128 @@
     const groundSize = 10000;
     const gridSpacing = 500;
     const baseFieldOfView = Math.PI / 3;
+    const movementKeys = new Set(["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"]);
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
+    let gameCanvas;
+    let pauseOverlay;
+    let pauseTitle;
+    let pauseMessage;
+    let playButton;
+    let isPaused = true;
+    let hasStarted = false;
     let isMoving = false;
     let isTranslating = false;
     let cameraOrbit = 0;
     let cameraPitch = 0.18;
     let cameraFieldOfView = baseFieldOfView;
     let springCamera;
+    const pressedKeys = new Set();
 
     function setup() {
       const scene = document.querySelector(".scene");
       const canvas = createCanvas(scene.clientWidth, scene.clientHeight, WEBGL);
       canvas.parent("game");
+      gameCanvas = canvas.elt;
       pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
       positionDisplay = document.querySelector("#position");
+      pauseOverlay = document.querySelector("#pause-overlay");
+      pauseTitle = document.querySelector("#pause-title");
+      pauseMessage = document.querySelector("#pause-message");
+      playButton = document.querySelector("#play-button");
+
+      playButton.addEventListener("click", startGame);
       document.querySelector("#reset").addEventListener("click", resetPosition);
+      document.addEventListener("pointerlockchange", handlePointerLockChange);
+      document.addEventListener("pointerlockerror", handlePointerLockError);
+      gameCanvas.addEventListener("mousemove", handleMouseLook);
+      window.addEventListener("keydown", handleKeyDown);
+      window.addEventListener("keyup", handleKeyUp);
+      window.addEventListener("blur", () => pressedKeys.clear());
+      setPaused(true);
     }
 
     function draw() {
       background(155, 199, 218);
-      moveExplorer();
-      updateCamera();
+      if (!isPaused) {
+        moveExplorer();
+        updateCamera();
+      } else if (!springCamera) {
+        updateCamera();
+      }
       ambientLight(125);
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
       drawGround();
       drawRangerHands();
+    }
+
+    function startGame() {
+      if (!gameCanvas.requestPointerLock) {
+        hasStarted = true;
+        setPaused(false);
+        pauseMessage.textContent = "Pointer lock is unavailable. Keep the cursor over the game to look around; press Escape to pause.";
+        return;
+      }
+
+      const request = gameCanvas.requestPointerLock();
+      if (request && typeof request.catch === "function") {
+        request.catch(handlePointerLockError);
+      }
+    }
+
+    function handlePointerLockChange() {
+      const locked = document.pointerLockElement === gameCanvas;
+      if (locked) hasStarted = true;
+      setPaused(!locked);
+    }
+
+    function handlePointerLockError() {
+      pauseMessage.textContent = "Mouse capture failed. Click to play again and allow pointer lock.";
+      setPaused(true);
+    }
+
+    function setPaused(paused) {
+      isPaused = paused;
+      pauseOverlay.hidden = !paused;
+      pauseTitle.textContent = hasStarted ? "Paused" : "Ready to explore?";
+      playButton.textContent = hasStarted ? "Resume" : "Click to play";
+      if (paused) {
+        pressedKeys.clear();
+        isMoving = false;
+        isTranslating = false;
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        if (!isPaused) {
+          event.preventDefault();
+          setPaused(true);
+          if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
+        }
+        return;
+      }
+
+      if (isPaused) return;
+      const key = event.key.toLowerCase();
+      if (key === "r") {
+        resetPosition();
+        event.preventDefault();
+      } else if (movementKeys.has(key)) {
+        pressedKeys.add(key);
+        event.preventDefault();
+      }
+    }
+
+    function handleKeyUp(event) {
+      pressedKeys.delete(event.key.toLowerCase());
+    }
+
+    function handleMouseLook(event) {
+      if (isPaused || !hasStarted) return;
+      cameraOrbit -= event.movementX * 0.0025;
+      cameraPitch = constrain(cameraPitch + event.movementY * 0.0025, -0.45, 0.65);
     }
 
     function moveExplorer() {
@@ -156,8 +284,8 @@
       isMoving = false;
       isTranslating = false;
 
-      if (keyIsDown(65)) { position.yaw -= turnStep; isMoving = true; }
-      if (keyIsDown(68)) { position.yaw += turnStep; isMoving = true; }
+      if (pressedKeys.has("a")) { position.yaw -= turnStep; isMoving = true; }
+      if (pressedKeys.has("d")) { position.yaw += turnStep; isMoving = true; }
 
       const viewYaw = position.yaw + cameraOrbit;
       const forwardX = Math.sin(viewYaw);
@@ -165,32 +293,32 @@
       const rightX = Math.cos(viewYaw);
       const rightZ = -Math.sin(viewYaw);
 
-      if (keyIsDown(87)) {
+      if (pressedKeys.has("w")) {
         position.x += forwardX * step;
         position.z += forwardZ * step;
         isMoving = true;
         isTranslating = true;
       }
-      if (keyIsDown(83)) {
+      if (pressedKeys.has("s")) {
         position.x -= forwardX * step;
         position.z -= forwardZ * step;
         isMoving = true;
         isTranslating = true;
       }
-      if (keyIsDown(37)) {
+      if (pressedKeys.has("arrowleft")) {
         position.x -= rightX * step;
         position.z -= rightZ * step;
         isMoving = true;
         isTranslating = true;
       }
-      if (keyIsDown(39)) {
+      if (pressedKeys.has("arrowright")) {
         position.x += rightX * step;
         position.z += rightZ * step;
         isMoving = true;
         isTranslating = true;
       }
-      if (keyIsDown(81)) { position.height += step; isMoving = true; isTranslating = true; }
-      if (keyIsDown(69)) { position.height -= step; isMoving = true; isTranslating = true; }
+      if (pressedKeys.has("q")) { position.height += step; isMoving = true; isTranslating = true; }
+      if (pressedKeys.has("e")) { position.height -= step; isMoving = true; isTranslating = true; }
 
       position.x = constrain(position.x, -bound, bound);
       position.z = constrain(position.z, -bound, bound);
@@ -317,24 +445,8 @@
       cameraPitch = 0.18;
       cameraFieldOfView = baseFieldOfView;
       springCamera = null;
+      pressedKeys.clear();
       updatePositionDisplay();
-    }
-
-    function keyPressed() {
-      const pressed = key.toLowerCase();
-      if (pressed === "r") {
-        resetPosition();
-        return false;
-      }
-      if (["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"].includes(pressed)) {
-        return false;
-      }
-    }
-
-    function mouseDragged() {
-      cameraOrbit -= (mouseX - pmouseX) * 0.006;
-      cameraPitch = constrain(cameraPitch + (mouseY - pmouseY) * 0.004, -0.45, 0.65);
-      return false;
     }
 
     function windowResized() {
