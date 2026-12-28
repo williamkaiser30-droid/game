@@ -116,7 +116,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
-    const bound = 180;
+    const bound = 4500;
+    const groundSize = 10000;
+    const gridSpacing = 500;
     const baseFieldOfView = Math.PI / 3;
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
@@ -228,7 +230,7 @@
 
       const targetFieldOfView = baseFieldOfView + (isTranslating ? 0.08 : 0);
       cameraFieldOfView = lerp(cameraFieldOfView, targetFieldOfView, spring);
-      perspective(cameraFieldOfView, width / height, 0.1, 3000);
+      perspective(cameraFieldOfView, width / height, 0.1, 20000);
       camera(
         springCamera.x, springCamera.y, springCamera.z,
         springCamera.targetX, springCamera.targetY, springCamera.targetZ,
@@ -242,15 +244,16 @@
       rotateX(HALF_PI);
       noStroke();
       ambientMaterial(83, 117, 68);
-      plane(2000, 2000);
+      plane(groundSize, groundSize);
       pop();
 
+      const gridLimit = groundSize / 2;
       push();
       stroke(102, 132, 82);
       strokeWeight(1);
-      for (let value = -800; value <= 800; value += 100) {
-        line(value, 1, -800, value, 1, 800);
-        line(-800, 1, value, 800, 1, value);
+      for (let value = -gridLimit; value <= gridLimit; value += gridSpacing) {
+        line(value, 1, -gridLimit, value, 1, gridLimit);
+        line(-gridLimit, 1, value, gridLimit, 1, value);
       }
       pop();
     }
