@@ -106,8 +106,8 @@
 
     <div class="help">
       <div>
-        Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> left/right,
-        <kbd>Q</kbd>/<kbd>E</kbd> up/down. Drag to rotate the view. <kbd>R</kbd> resets.
+        Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
+        <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down. <kbd>R</kbd> resets.
       </div>
       <button id="reset" type="button">Reset explorer</button>
     </div>
@@ -116,7 +116,8 @@
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
     const bound = 180;
-    const position = { x: 0, height: 0, z: 0 };
+    const cameraDistance = 280;
+    const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
     let isMoving = false;
 
@@ -125,30 +126,55 @@
       const canvas = createCanvas(scene.clientWidth, scene.clientHeight, WEBGL);
       canvas.parent("game");
       pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
-      camera(0, -280, 520, 0, 0, 0, 0, 1, 0);
       positionDisplay = document.querySelector("#position");
       document.querySelector("#reset").addEventListener("click", resetPosition);
     }
 
     function draw() {
       background(155, 199, 218);
-      orbitControl(1, 1, 0.1);
+      moveExplorer();
+      updateCamera();
       ambientLight(125);
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
-      moveExplorer();
       drawGround();
       drawExplorer();
     }
 
     function moveExplorer() {
-      const step = Math.min(deltaTime / 1000, 0.05) * 180;
+      const elapsed = Math.min(deltaTime / 1000, 0.05);
+      const step = elapsed * 180;
+      const turnStep = elapsed * 2.4;
       isMoving = false;
 
-      if (keyIsDown(65)) { position.x -= step; isMoving = true; }
-      if (keyIsDown(68)) { position.x += step; isMoving = true; }
-      if (keyIsDown(87)) { position.z -= step; isMoving = true; }
-      if (keyIsDown(83)) { position.z += step; isMoving = true; }
+      if (keyIsDown(65)) { position.yaw -= turnStep; isMoving = true; }
+      if (keyIsDown(68)) { position.yaw += turnStep; isMoving = true; }
+
+      const forwardX = Math.sin(position.yaw);
+      const forwardZ = Math.cos(position.yaw);
+      const rightX = Math.cos(position.yaw);
+      const rightZ = -Math.sin(position.yaw);
+
+      if (keyIsDown(87)) {
+        position.x += forwardX * step;
+        position.z += forwardZ * step;
+        isMoving = true;
+      }
+      if (keyIsDown(83)) {
+        position.x -= forwardX * step;
+        position.z -= forwardZ * step;
+        isMoving = true;
+      }
+      if (keyIsDown(37)) {
+        position.x -= rightX * step;
+        position.z -= rightZ * step;
+        isMoving = true;
+      }
+      if (keyIsDown(39)) {
+        position.x += rightX * step;
+        position.z += rightZ * step;
+        isMoving = true;
+      }
       if (keyIsDown(81)) { position.height += step; isMoving = true; }
       if (keyIsDown(69)) { position.height -= step; isMoving = true; }
 
@@ -156,6 +182,18 @@
       position.z = constrain(position.z, -bound, bound);
       position.height = constrain(position.height, 0, bound);
       if (isMoving) updatePositionDisplay();
+    }
+
+    function updateCamera() {
+      const targetY = -position.height - 72;
+      const cameraX = position.x - Math.sin(position.yaw) * cameraDistance;
+      const cameraY = targetY - 110;
+      const cameraZ = position.z - Math.cos(position.yaw) * cameraDistance;
+      camera(
+        cameraX, cameraY, cameraZ,
+        position.x, targetY, position.z,
+        0, 1, 0
+      );
     }
 
     function drawGround() {
@@ -182,6 +220,7 @@
 
       push();
       translate(position.x, -position.height, position.z);
+      rotateY(position.yaw);
 
       push();
       translate(0, -1, 0);
@@ -309,12 +348,19 @@
       position.x = 0;
       position.height = 0;
       position.z = 0;
+      position.yaw = 0;
       updatePositionDisplay();
     }
 
     function keyPressed() {
-      if (key.toLowerCase() === "r") resetPosition();
-      return false;
+      const pressed = key.toLowerCase();
+      if (pressed === "r") {
+        resetPosition();
+        return false;
+      }
+      if (["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"].includes(pressed)) {
+        return false;
+      }
     }
 
     function windowResized() {
