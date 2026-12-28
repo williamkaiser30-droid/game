@@ -107,7 +107,8 @@
     <div class="help">
       <div>
         Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
-        <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down. <kbd>R</kbd> resets.
+        <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down.
+        Drag to orbit; the camera zooms out as you move. <kbd>R</kbd> resets.
       </div>
       <button id="reset" type="button">Reset explorer</button>
     </div>
@@ -116,12 +117,17 @@
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
     const bound = 180;
-    const cameraDistance = 360;
+    const cameraBaseDistance = 360;
     const cameraShoulderOffset = 65;
     const cameraLookAhead = 45;
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
     let isMoving = false;
+    let isTranslating = false;
+    let cameraOrbit = 0;
+    let cameraPitch = 0.4;
+    let cameraDistance = cameraBaseDistance;
+    let springCamera;
 
     function setup() {
       const scene = document.querySelector(".scene");
@@ -148,6 +154,7 @@
       const step = elapsed * 180;
       const turnStep = elapsed * 2.4;
       isMoving = false;
+      isTranslating = false;
 
       if (keyIsDown(65)) { position.yaw -= turnStep; isMoving = true; }
       if (keyIsDown(68)) { position.yaw += turnStep; isMoving = true; }
@@ -161,24 +168,28 @@
         position.x += forwardX * step;
         position.z += forwardZ * step;
         isMoving = true;
+        isTranslating = true;
       }
       if (keyIsDown(83)) {
         position.x -= forwardX * step;
         position.z -= forwardZ * step;
         isMoving = true;
+        isTranslating = true;
       }
       if (keyIsDown(37)) {
         position.x -= rightX * step;
         position.z -= rightZ * step;
         isMoving = true;
+        isTranslating = true;
       }
       if (keyIsDown(39)) {
         position.x += rightX * step;
         position.z += rightZ * step;
         isMoving = true;
+        isTranslating = true;
       }
-      if (keyIsDown(81)) { position.height += step; isMoving = true; }
-      if (keyIsDown(69)) { position.height -= step; isMoving = true; }
+      if (keyIsDown(81)) { position.height += step; isMoving = true; isTranslating = true; }
+      if (keyIsDown(69)) { position.height -= step; isMoving = true; isTranslating = true; }
 
       position.x = constrain(position.x, -bound, bound);
       position.z = constrain(position.z, -bound, bound);
@@ -187,20 +198,40 @@
     }
 
     function updateCamera() {
+      const elapsed = Math.min(deltaTime / 1000, 0.05);
+      const spring = 1 - Math.exp(-8 * elapsed);
+      const targetDistance = cameraBaseDistance + (isTranslating ? 85 : 0);
+      cameraDistance = lerp(cameraDistance, targetDistance, spring);
+
+      const cameraYaw = position.yaw + cameraOrbit;
+      const forwardX = Math.sin(cameraYaw);
+      const forwardZ = Math.cos(cameraYaw);
+      const rightX = Math.cos(cameraYaw);
+      const rightZ = -Math.sin(cameraYaw);
       const targetY = -position.height - 72;
-      const forwardX = Math.sin(position.yaw);
-      const forwardZ = Math.cos(position.yaw);
-      const rightX = Math.cos(position.yaw);
-      const rightZ = -Math.sin(position.yaw);
-      const targetX = position.x + forwardX * cameraLookAhead;
-      const targetZ = position.z + forwardZ * cameraLookAhead;
-      const cameraX = position.x - forwardX * cameraDistance + rightX * cameraShoulderOffset;
-      const cameraY = targetY - 140;
-      const cameraZ = position.z - forwardZ * cameraDistance + rightZ * cameraShoulderOffset;
+      const targetX = position.x + Math.sin(position.yaw) * cameraLookAhead;
+      const targetZ = position.z + Math.cos(position.yaw) * cameraLookAhead;
+      const horizontalDistance = cameraDistance * Math.cos(cameraPitch);
+      const desiredCamera = {
+        x: position.x - forwardX * horizontalDistance + rightX * cameraShoulderOffset,
+        y: targetY - cameraDistance * Math.sin(cameraPitch),
+        z: position.z - forwardZ * horizontalDistance + rightZ * cameraShoulderOffset,
+        targetX,
+        targetY,
+        targetZ
+      };
+
+      if (!springCamera) {
+        springCamera = { ...desiredCamera };
+      } else {
+        for (const key in desiredCamera) {
+          springCamera[key] = lerp(springCamera[key], desiredCamera[key], spring);
+        }
+      }
 
       camera(
-        cameraX, cameraY, cameraZ,
-        targetX, targetY, targetZ,
+        springCamera.x, springCamera.y, springCamera.z,
+        springCamera.targetX, springCamera.targetY, springCamera.targetZ,
         0, 1, 0
       );
     }
@@ -358,6 +389,10 @@
       position.height = 0;
       position.z = 0;
       position.yaw = 0;
+      cameraOrbit = 0;
+      cameraPitch = 0.4;
+      cameraDistance = cameraBaseDistance;
+      springCamera = null;
       updatePositionDisplay();
     }
 
@@ -370,6 +405,12 @@
       if (["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"].includes(pressed)) {
         return false;
       }
+    }
+
+    function mouseDragged() {
+      cameraOrbit -= (mouseX - pmouseX) * 0.006;
+      cameraPitch = constrain(cameraPitch + (mouseY - pmouseY) * 0.004, 0.12, 0.9);
+      return false;
     }
 
     function windowResized() {
