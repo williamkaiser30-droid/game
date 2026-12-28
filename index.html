@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Fantasy Explorer - First Person</title>
+  <title>City of the Crown - p5.js</title>
   <style>
     * { box-sizing: border-box; }
 
@@ -18,7 +18,7 @@
       font-family: system-ui, sans-serif;
     }
 
-    main { width: min(900px, 100%); }
+    main { width: min(1000px, 100%); }
 
     header {
       display: flex;
@@ -33,6 +33,7 @@
     .stats {
       display: flex;
       flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 8px 18px;
       color: #a5b4fc;
       font-variant-numeric: tabular-nums;
@@ -40,8 +41,8 @@
 
     .scene {
       position: relative;
-      height: min(62vh, 500px);
-      min-height: 300px;
+      height: min(68vh, 580px);
+      min-height: 320px;
       overflow: hidden;
       border: 1px solid #293454;
       border-radius: 16px;
@@ -85,7 +86,7 @@
     .pause-overlay[hidden] { display: none; }
 
     .pause-card {
-      max-width: 420px;
+      max-width: 440px;
       padding: 24px;
       border: 1px solid #52617e;
       border-radius: 14px;
@@ -130,30 +131,32 @@
     button:hover { background: #35466d; }
     button:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
 
-    @media (max-width: 520px) {
+    @media (max-width: 620px) {
       body { padding: 16px; }
       header { align-items: flex-start; flex-direction: column; }
-      .scene { min-height: 280px; }
+      .stats { justify-content: flex-start; }
+      .scene { min-height: 300px; }
     }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>3D Fantasy Explorer</h1>
+      <h1>City of the Crown</h1>
       <div class="stats">
         <span id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</span>
         <span id="combat-status" aria-live="polite">City watch: 3</span>
+        <span id="objective" aria-live="polite">Defeat the guards and reach the throne</span>
       </div>
     </header>
 
-    <div class="scene" aria-label="First-person p5.js scene. Click to play, left-click to attack guards, and press Escape to pause.">
+    <div class="scene" aria-label="First-person p5.js game. Fight the city watch and reach the throne.">
       <div id="game"></div>
       <div class="crosshair" id="crosshair" hidden aria-hidden="true"></div>
       <div class="pause-overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="pause-card">
           <h2 id="pause-title">Ready to explore?</h2>
-          <p id="pause-message">Click to capture the mouse. Move it to look around; left-click to swing your sword. Press Escape to pause.</p>
+          <p id="pause-message">Click to capture the mouse. Move it to look around; left-click to swing your sword. Defeat the city watch and reach the throne. Press Escape to pause.</p>
           <button id="play-button" type="button">Click to play</button>
         </div>
       </div>
@@ -161,11 +164,10 @@
 
     <div class="help">
       <div>
-        Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
-        <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down.
-        Left-click to attack; <kbd>Esc</kbd> pauses.
+        Follow the road to the city. Move: <kbd>W</kbd>/<kbd>S</kbd>, turn: <kbd>A</kbd>/<kbd>D</kbd>,
+        strafe: <kbd>←</kbd>/<kbd>→</kbd>. Left-click attacks; <kbd>Esc</kbd> pauses.
       </div>
-      <button id="reset" type="button">Reset ranger</button>
+      <button id="reset" type="button">Reset game</button>
     </div>
   </main>
 
@@ -174,18 +176,31 @@
     const bound = 4500;
     const groundSize = 10000;
     const gridSpacing = 500;
+    const throne = { x: 0, z: 3600 };
     const baseFieldOfView = Math.PI / 3;
     const attackDuration = 0.42;
     const attackCooldownDuration = 0.55;
     const movementKeys = new Set(["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"]);
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     const guards = [
-      { x: -85, z: 390, spawnX: -85, spawnZ: 390, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 105, z: 540, spawnX: 105, spawnZ: 540, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 0, z: 730, spawnX: 0, spawnZ: 730, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
+      { x: -120, z: 1490, spawnX: -120, spawnZ: 1490, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 0, z: 1550, spawnX: 0, spawnZ: 1550, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 120, z: 1490, spawnX: 120, spawnZ: 1490, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
     ];
+    const mountains = [
+      { x: -4700, z: 6500, radius: 1000, height: 1900, snow: true },
+      { x: -3600, z: 6800, radius: 800, height: 1500, snow: false },
+      { x: -2500, z: 6200, radius: 1050, height: 2100, snow: true },
+      { x: -1250, z: 7000, radius: 850, height: 1650, snow: false },
+      { x: 0, z: 6500, radius: 1300, height: 2500, snow: true },
+      { x: 1450, z: 6900, radius: 1000, height: 1900, snow: true },
+      { x: 2700, z: 6300, radius: 1150, height: 2200, snow: true },
+      { x: 4100, z: 7000, radius: 950, height: 1800, snow: false }
+    ];
+    const cityBuildings = createCityBuildings();
     let positionDisplay;
     let combatStatus;
+    let objectiveDisplay;
     let gameCanvas;
     let pauseOverlay;
     let pauseTitle;
@@ -194,6 +209,7 @@
     let crosshair;
     let isPaused = true;
     let hasStarted = false;
+    let hasWon = false;
     let isMoving = false;
     let isTranslating = false;
     let cameraOrbit = 0;
@@ -204,6 +220,26 @@
     let attackCooldown = 0;
     const pressedKeys = new Set();
 
+    function createCityBuildings() {
+      const buildings = [];
+      const columns = [-980, -710, -440, 440, 710, 980];
+      const palette = [[111, 99, 79], [127, 108, 81], [88, 98, 91], [135, 119, 91]];
+      for (let row = 0; row < 4; row++) {
+        for (let column = 0; column < columns.length; column++) {
+          const seed = row * 13 + column * 7;
+          buildings.push({
+            x: columns[column],
+            z: 2050 + row * 245,
+            width: 205,
+            depth: 180,
+            height: 175 + (seed % 5) * 38,
+            color: palette[seed % palette.length]
+          });
+        }
+      }
+      return buildings;
+    }
+
     function setup() {
       const scene = document.querySelector(".scene");
       const canvas = createCanvas(scene.clientWidth, scene.clientHeight, WEBGL);
@@ -212,6 +248,7 @@
       pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
       positionDisplay = document.querySelector("#position");
       combatStatus = document.querySelector("#combat-status");
+      objectiveDisplay = document.querySelector("#objective");
       pauseOverlay = document.querySelector("#pause-overlay");
       pauseTitle = document.querySelector("#pause-title");
       pauseMessage = document.querySelector("#pause-message");
@@ -219,7 +256,7 @@
       crosshair = document.querySelector("#crosshair");
 
       playButton.addEventListener("click", startGame);
-      document.querySelector("#reset").addEventListener("click", resetPosition);
+      document.querySelector("#reset").addEventListener("click", resetGame);
       document.addEventListener("pointerlockchange", handlePointerLockChange);
       document.addEventListener("pointerlockerror", handlePointerLockError);
       gameCanvas.addEventListener("mousemove", handleMouseLook);
@@ -228,10 +265,11 @@
       window.addEventListener("keyup", handleKeyUp);
       window.addEventListener("blur", () => pressedKeys.clear());
       setPaused(true);
+      updateCombatStatus();
     }
 
     function draw() {
-      background(155, 199, 218);
+      background(150, 196, 216);
       if (!isPaused) {
         moveExplorer();
         updateCombat();
@@ -243,22 +281,23 @@
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
       drawGround();
+      drawRoad();
+      drawMountains();
+      drawCity();
       drawGuards();
       drawRangerHandsAndSword();
     }
 
     function startGame() {
+      if (hasWon) resetGame();
       if (!gameCanvas.requestPointerLock) {
         hasStarted = true;
         setPaused(false);
         pauseMessage.textContent = "Pointer lock is unavailable. Keep the cursor over the game to look around; press Escape to pause.";
         return;
       }
-
       const request = gameCanvas.requestPointerLock();
-      if (request && typeof request.catch === "function") {
-        request.catch(handlePointerLockError);
-      }
+      if (request && typeof request.catch === "function") request.catch(handlePointerLockError);
     }
 
     function handlePointerLockChange() {
@@ -276,8 +315,13 @@
       isPaused = paused;
       pauseOverlay.hidden = !paused;
       crosshair.hidden = paused;
-      pauseTitle.textContent = hasStarted ? "Paused" : "Ready to explore?";
-      playButton.textContent = hasStarted ? "Resume" : "Click to play";
+      pauseTitle.textContent = hasWon ? "The throne is yours!" : hasStarted ? "Paused" : "Ready to explore?";
+      pauseMessage.textContent = hasWon
+        ? "You defeated the city watch and claimed the throne. Click below to begin again."
+        : hasStarted
+          ? "Press Escape to release the mouse. Click Resume to continue your journey."
+          : "Click to capture the mouse. Move it to look around; left-click to swing your sword. Defeat the city watch and reach the throne. Press Escape to pause.";
+      playButton.textContent = hasWon ? "Play again" : hasStarted ? "Resume" : "Click to play";
       if (paused) {
         pressedKeys.clear();
         isMoving = false;
@@ -294,11 +338,10 @@
         }
         return;
       }
-
       if (isPaused) return;
       const key = event.key.toLowerCase();
       if (key === "r") {
-        resetPosition();
+        resetGame();
         event.preventDefault();
       } else if (movementKeys.has(key)) {
         pressedKeys.add(key);
@@ -327,7 +370,6 @@
       const forwardZ = Math.cos(yaw);
       let target = null;
       let nearestDistance = Infinity;
-
       for (const guard of guards) {
         if (!guard.alive) continue;
         const dx = guard.x - position.x;
@@ -339,7 +381,6 @@
           nearestDistance = distance;
         }
       }
-
       if (target) {
         target.hp--;
         target.flash = 0.16;
@@ -354,7 +395,6 @@
       const turnStep = elapsed * 2.4;
       isMoving = false;
       isTranslating = false;
-
       if (pressedKeys.has("a")) { position.yaw -= turnStep; isMoving = true; }
       if (pressedKeys.has("d")) { position.yaw += turnStep; isMoving = true; }
 
@@ -363,33 +403,28 @@
       const forwardZ = Math.cos(viewYaw);
       const rightX = Math.cos(viewYaw);
       const rightZ = -Math.sin(viewYaw);
-
       if (pressedKeys.has("w")) {
         position.x += forwardX * step;
         position.z += forwardZ * step;
-        isMoving = true;
-        isTranslating = true;
+        isMoving = isTranslating = true;
       }
       if (pressedKeys.has("s")) {
         position.x -= forwardX * step;
         position.z -= forwardZ * step;
-        isMoving = true;
-        isTranslating = true;
+        isMoving = isTranslating = true;
       }
       if (pressedKeys.has("arrowleft")) {
         position.x -= rightX * step;
         position.z -= rightZ * step;
-        isMoving = true;
-        isTranslating = true;
+        isMoving = isTranslating = true;
       }
       if (pressedKeys.has("arrowright")) {
         position.x += rightX * step;
         position.z += rightZ * step;
-        isMoving = true;
-        isTranslating = true;
+        isMoving = isTranslating = true;
       }
-      if (pressedKeys.has("q")) { position.height += step; isMoving = true; isTranslating = true; }
-      if (pressedKeys.has("e")) { position.height -= step; isMoving = true; isTranslating = true; }
+      if (pressedKeys.has("q")) { position.height += step; isMoving = isTranslating = true; }
+      if (pressedKeys.has("e")) { position.height -= step; isMoving = isTranslating = true; }
 
       position.x = constrain(position.x, -bound, bound);
       position.z = constrain(position.z, -bound, bound);
@@ -401,7 +436,6 @@
       const elapsed = Math.min(deltaTime / 1000, 0.05);
       attackTime = Math.max(0, attackTime - elapsed);
       attackCooldown = Math.max(0, attackCooldown - elapsed);
-
       for (const guard of guards) {
         if (!guard.alive) continue;
         guard.flash = Math.max(0, guard.flash - elapsed);
@@ -409,12 +443,26 @@
         const dz = position.z - guard.z;
         const distance = Math.hypot(dx, dz);
         guard.yaw = Math.atan2(dx, dz);
-
         if (distance > 100 && distance < 1000) {
           const stride = Math.min(distance - 100, 48 * elapsed);
           guard.x += (dx / distance) * stride;
           guard.z += (dz / distance) * stride;
         }
+      }
+
+      const remaining = guards.filter((guard) => guard.alive).length;
+      const throneDistance = Math.hypot(position.x - throne.x, position.z - throne.z);
+      if (!hasWon && throneDistance < 150) {
+        if (remaining === 0) {
+          hasWon = true;
+          updateCombatStatus();
+          setPaused(true);
+          if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
+          return;
+        }
+        objectiveDisplay.textContent = `Defeat ${remaining} guard${remaining === 1 ? "" : "s"} to claim the throne`;
+      } else {
+        updateCombatStatus();
       }
     }
 
@@ -426,28 +474,18 @@
       const directionY = Math.sin(cameraPitch);
       const directionZ = Math.cos(viewYaw) * Math.cos(cameraPitch);
       const headBob = isMoving ? Math.sin(frameCount * 0.2) * 2 : 0;
-      const eye = {
-        x: position.x,
-        y: -position.height - 130 + headBob,
-        z: position.z
-      };
+      const eye = { x: position.x, y: -position.height - 130 + headBob, z: position.z };
       const desiredCamera = {
-        x: eye.x,
-        y: eye.y,
-        z: eye.z,
+        x: eye.x, y: eye.y, z: eye.z,
         targetX: eye.x + directionX * 200,
         targetY: eye.y + directionY * 200,
         targetZ: eye.z + directionZ * 200
       };
-
       if (!springCamera) {
         springCamera = { ...desiredCamera };
       } else {
-        for (const key in desiredCamera) {
-          springCamera[key] = lerp(springCamera[key], desiredCamera[key], spring);
-        }
+        for (const key in desiredCamera) springCamera[key] = lerp(springCamera[key], desiredCamera[key], spring);
       }
-
       const targetFieldOfView = baseFieldOfView + (isTranslating ? 0.08 : 0);
       cameraFieldOfView = lerp(cameraFieldOfView, targetFieldOfView, spring);
       perspective(cameraFieldOfView, width / height, 0.1, 20000);
@@ -478,6 +516,122 @@
       pop();
     }
 
+    function drawRoad() {
+      drawBlock(0, 0.5, 1900, 480, 1, 3900, [132, 115, 86]);
+      push();
+      stroke(183, 159, 119);
+      strokeWeight(2);
+      for (let z = 100; z < 3800; z += 180) {
+        line(-7, 0, z, 7, 0, z);
+      }
+      pop();
+    }
+
+    function drawMountains() {
+      for (const mountain of mountains) {
+        push();
+        translate(mountain.x, -mountain.height / 2, mountain.z);
+        ambientMaterial(77, 91, 89);
+        cone(mountain.radius, mountain.height, 7, 1);
+        pop();
+        if (mountain.snow) {
+          push();
+          translate(mountain.x, -mountain.height * 0.89, mountain.z);
+          ambientMaterial(210, 222, 216);
+          cone(mountain.radius * 0.34, mountain.height * 0.24, 7, 1);
+          pop();
+        }
+      }
+    }
+
+    function drawCity() {
+      const stone = [91, 94, 86];
+      const darkStone = [62, 70, 71];
+
+      drawBlock(-805, -95, 1700, 1010, 190, 80, stone);
+      drawBlock(805, -95, 1700, 1010, 190, 80, stone);
+      drawBlock(0, -224, 1700, 650, 62, 86, darkStone);
+      drawBlock(-1300, -105, 2800, 90, 210, 2200, stone);
+      drawBlock(1300, -105, 2800, 90, 210, 2200, stone);
+      drawBlock(-760, -100, 3900, 980, 200, 90, stone);
+      drawBlock(760, -100, 3900, 980, 200, 90, stone);
+
+      drawTower(-1260, 1700, 310, 78);
+      drawTower(1260, 1700, 310, 78);
+      drawTower(-310, 1700, 270, 68);
+      drawTower(310, 1700, 270, 68);
+      drawTower(-1260, 3900, 330, 82);
+      drawTower(1260, 3900, 330, 82);
+
+      for (const building of cityBuildings) drawBuilding(building);
+
+      const palace = [116, 104, 78];
+      drawBlock(-350, -205, 3050, 330, 410, 130, palace);
+      drawBlock(350, -205, 3050, 330, 410, 130, palace);
+      drawBlock(0, -425, 3050, 720, 75, 150, [91, 78, 60]);
+      drawTower(-540, 3050, 530, 104);
+      drawTower(540, 3050, 530, 104);
+      drawBlock(0, -65, 2890, 260, 130, 100, [82, 91, 82]);
+      drawBlock(0, -132, 2890, 180, 18, 76, [165, 132, 75]);
+
+      drawThrone();
+    }
+
+    function drawBuilding(building) {
+      push();
+      translate(building.x, -building.height / 2, building.z);
+      ambientMaterial(...building.color);
+      box(building.width, building.height, building.depth);
+      pop();
+
+      push();
+      translate(building.x, -building.height - 25, building.z);
+      ambientMaterial(69, 66, 57);
+      cone(building.width * 0.62, 55, 4, 1);
+      pop();
+
+      for (const offset of [-building.width * 0.25, building.width * 0.25]) {
+        push();
+        translate(building.x + offset, -building.height * 0.56, building.z - building.depth / 2 - 2);
+        ambientMaterial(225, 177, 94);
+        box(20, 30, 4);
+        pop();
+      }
+    }
+
+    function drawTower(x, z, height, radius) {
+      push();
+      translate(x, -height / 2, z);
+      ambientMaterial(101, 103, 93);
+      cylinder(radius, height, 8, 1);
+      pop();
+      push();
+      translate(x, -height - 42, z);
+      ambientMaterial(66, 61, 54);
+      cone(radius * 1.3, 84, 8, 1);
+      pop();
+    }
+
+    function drawThrone() {
+      const z = throne.z;
+      drawBlock(0, -15, z, 270, 30, 230, [95, 89, 76]);
+      drawBlock(0, -38, z, 205, 20, 170, [142, 112, 66]);
+      drawBlock(0, -83, z + 4, 112, 70, 78, [170, 132, 65]);
+      drawBlock(0, -171, z + 26, 132, 132, 30, [174, 139, 72]);
+      drawBlock(0, -144, z + 8, 88, 74, 82, [119, 45, 44]);
+      drawBlock(-64, -108, z + 14, 18, 94, 82, [174, 139, 72]);
+      drawBlock(64, -108, z + 14, 18, 94, 82, [174, 139, 72]);
+      drawBlock(0, -242, z + 23, 154, 18, 34, [183, 149, 81]);
+    }
+
+    function drawBlock(x, y, z, w, h, d, material) {
+      push();
+      translate(x, y, z);
+      ambientMaterial(...material);
+      box(w, h, d);
+      pop();
+    }
+
     function drawGuards() {
       for (const guard of guards) {
         if (!guard.alive) continue;
@@ -494,74 +648,21 @@
         pop();
 
         ambientMaterial(47, 57, 64);
-        push();
-        translate(-8, -21, 0);
-        box(13, 34, 18);
-        pop();
-        push();
-        translate(8, -21, 0);
-        box(13, 34, 18);
-        pop();
+        drawBlock(-8, -21, 0, 13, 34, 18, [47, 57, 64]);
+        drawBlock(8, -21, 0, 13, 34, 18, [47, 57, 64]);
+        drawBlock(-8, -4, 4, 17, 10, 27, [101, 72, 48]);
+        drawBlock(8, -4, 4, 17, 10, 27, [101, 72, 48]);
 
-        ambientMaterial(101, 72, 48);
-        push();
-        translate(-8, -4, 4);
-        box(17, 10, 27);
-        pop();
-        push();
-        translate(8, -4, 4);
-        box(17, 10, 27);
-        pop();
-
-        ambientMaterial(guard.flash > 0 ? 210 : 53, guard.flash > 0 ? 205 : 76, guard.flash > 0 ? 125 : 83);
-        push();
-        translate(0, -61, 0);
-        box(34, 43, 23);
-        pop();
-
-        ambientMaterial(155, 119, 66);
-        push();
-        translate(0, -55, 12);
-        box(18, 31, 2);
-        pop();
-        push();
-        translate(0, -39, 13);
-        box(36, 7, 3);
-        pop();
-
-        ambientMaterial(101, 72, 48);
-        push();
-        translate(-24, -61, 0);
-        box(13, 39, 17);
-        pop();
-        push();
-        translate(24, -61, 0);
-        box(13, 39, 17);
-        pop();
-
-        ambientMaterial(204, 170, 130);
-        push();
-        translate(0, -91, 2);
-        sphere(11);
-        pop();
-        ambientMaterial(85, 96, 99);
-        push();
-        translate(0, -100, 0);
-        ellipsoid(14, 8, 14);
-        pop();
-        push();
-        translate(0, -96, 8);
-        box(22, 4, 3);
-        pop();
-
-        ambientMaterial(95, 68, 42);
-        push();
-        translate(27, -56, 10);
-        cylinder(2.5, 72);
-        translate(0, -38, 0);
-        ambientMaterial(165, 142, 88);
-        sphere(4);
-        pop();
+        const tunic = guard.flash > 0 ? [210, 205, 125] : [53, 76, 83];
+        drawBlock(0, -61, 0, 34, 43, 23, tunic);
+        drawBlock(0, -55, 12, 18, 31, 2, [155, 119, 66]);
+        drawBlock(0, -39, 13, 36, 7, 3, [155, 119, 66]);
+        drawBlock(-24, -61, 0, 13, 39, 17, [101, 72, 48]);
+        drawBlock(24, -61, 0, 13, 39, 17, [101, 72, 48]);
+        drawBlock(0, -91, 2, 19, 21, 18, [204, 170, 130]);
+        drawBlock(0, -100, 0, 26, 14, 25, [85, 96, 99]);
+        drawBlock(0, -96, 13, 22, 4, 3, [64, 74, 75]);
+        drawBlock(27, -56, 10, 7, 72, 7, [95, 68, 42]);
 
         push();
         translate(0, -119, 0);
@@ -633,16 +734,55 @@
       pop();
     }
 
-    function updateCombatStatus() {
+    function updateCombat() {
+      const elapsed = Math.min(deltaTime / 1000, 0.05);
+      attackTime = Math.max(0, attackTime - elapsed);
+      attackCooldown = Math.max(0, attackCooldown - elapsed);
+      for (const guard of guards) {
+        if (!guard.alive) continue;
+        guard.flash = Math.max(0, guard.flash - elapsed);
+        const dx = position.x - guard.x;
+        const dz = position.z - guard.z;
+        const distance = Math.hypot(dx, dz);
+        guard.yaw = Math.atan2(dx, dz);
+        if (distance > 100 && distance < 1000) {
+          const stride = Math.min(distance - 100, 48 * elapsed);
+          guard.x += (dx / distance) * stride;
+          guard.z += (dz / distance) * stride;
+        }
+      }
+
       const remaining = guards.filter((guard) => guard.alive).length;
-      combatStatus.textContent = remaining === 0 ? "Area clear!" : `City watch: ${remaining}`;
+      const throneDistance = Math.hypot(position.x - throne.x, position.z - throne.z);
+      if (!hasWon && throneDistance < 150 && remaining === 0) {
+        hasWon = true;
+        updateCombatStatus();
+        setPaused(true);
+        if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
+        return;
+      }
+      updateCombatStatus(throneDistance);
+    }
+
+    function updateCombatStatus(throneDistance = Infinity) {
+      const remaining = guards.filter((guard) => guard.alive).length;
+      if (hasWon) {
+        combatStatus.textContent = "Throne claimed!";
+        objectiveDisplay.textContent = "You rule the city";
+      } else if (throneDistance < 150 && remaining > 0) {
+        combatStatus.textContent = `City watch: ${remaining}`;
+        objectiveDisplay.textContent = `Defeat ${remaining} guard${remaining === 1 ? "" : "s"} to claim the throne`;
+      } else {
+        combatStatus.textContent = remaining > 0 ? `City watch: ${remaining}` : "City watch defeated";
+        objectiveDisplay.textContent = remaining > 0 ? "Defeat the guards and reach the throne" : "Reach the throne to take over";
+      }
     }
 
     function updatePositionDisplay() {
       positionDisplay.textContent = `X: ${Math.round(position.x)}  Y: ${Math.round(position.height)}  Z: ${Math.round(position.z)}`;
     }
 
-    function resetPosition() {
+    function resetGame() {
       position.x = 0;
       position.height = 0;
       position.z = 0;
@@ -652,17 +792,19 @@
       cameraFieldOfView = baseFieldOfView;
       attackTime = 0;
       attackCooldown = 0;
+      hasWon = false;
       springCamera = null;
       pressedKeys.clear();
       for (const guard of guards) {
         guard.alive = true;
         guard.hp = guard.maxHp;
-        guard.x = guard.spawnX ?? guard.x;
-        guard.z = guard.spawnZ ?? guard.z;
+        guard.x = guard.spawnX;
+        guard.z = guard.spawnZ;
         guard.flash = 0;
       }
       updateCombatStatus();
       updatePositionDisplay();
+      if (isPaused) setPaused(true);
     }
 
     function windowResized() {
