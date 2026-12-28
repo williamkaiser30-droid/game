@@ -1,41 +1,255 @@
 <!doctype html>
 <html lang="en">
+<head>
   <meta charset="utf-8">
-  <title>Catch the Square</title>
-  <canvas id="game" width="400" height="300"></canvas>
-  <p>Score: <span id="score">0</span></p>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D Cube Explorer</title>
+  <style>
+    * { box-sizing: border-box; }
 
-  <script>
-    const canvas = document.querySelector("#game");
-    const ctx = canvas.getContext("2d");
-    const scoreDisplay = document.querySelector("#score");
-
-    let score = 0;
-    let square = { x: 100, y: 100, size: 40 };
-
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "royalblue";
-      ctx.fillRect(square.x, square.y, square.size, square.size);
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      color: #eef2ff;
+      background: #090d1a;
+      font-family: system-ui, sans-serif;
     }
 
-    canvas.addEventListener("click", (event) => {
-      const bounds = canvas.getBoundingClientRect();
-      const mouseX = event.clientX - bounds.left;
-      const mouseY = event.clientY - bounds.top;
+    main { width: min(900px, 100%); }
 
-      if (
-        mouseX >= square.x && mouseX <= square.x + square.size &&
-        mouseY >= square.y && mouseY <= square.y + square.size
-      ) {
-        score++;
-        scoreDisplay.textContent = score;
-        square.x = Math.random() * (canvas.width - square.size);
-        square.y = Math.random() * (canvas.height - square.size);
-        draw();
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+
+    h1 { margin: 0; font-size: clamp(1.4rem, 4vw, 2rem); }
+
+    #position {
+      color: #a5b4fc;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .scene {
+      height: min(62vh, 500px);
+      min-height: 300px;
+      overflow: hidden;
+      position: relative;
+      border: 1px solid #293454;
+      border-radius: 16px;
+      background: radial-gradient(ellipse at 50% 38%, #202b49 0%, #10182d 55%, #0b1020 100%);
+      perspective: 900px;
+      perspective-origin: 50% 48%;
+      box-shadow: 0 20px 60px #0008;
+    }
+
+    .camera {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      transform: rotateX(-55deg) rotateY(-12deg);
+    }
+
+    .floor {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 800px;
+      height: 800px;
+      border: 1px solid #50618b;
+      background-color: #131d35;
+      background-image:
+        linear-gradient(#344363 1px, transparent 1px),
+        linear-gradient(90deg, #344363 1px, transparent 1px);
+      background-size: 40px 40px;
+      transform: translate(-50%, -50%) rotateX(90deg);
+      transform-style: preserve-3d;
+    }
+
+    .cube-wrap {
+      --x: 0px;
+      --height: 0px;
+      --z: 0px;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 64px;
+      height: 64px;
+      transform-style: preserve-3d;
+      transform: translate3d(calc(var(--x) - 32px), calc(-32px - var(--height)), var(--z));
+    }
+
+    .cube {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      animation: turn 9s linear infinite;
+    }
+
+    .face {
+      position: absolute;
+      width: 64px;
+      height: 64px;
+      border: 2px solid #dbeafe;
+      backface-visibility: visible;
+      opacity: 0.94;
+    }
+
+    .front  { background: #38bdf8; transform: translateZ(32px); }
+    .back   { background: #2563eb; transform: rotateY(180deg) translateZ(32px); }
+    .right  { background: #8b5cf6; transform: rotateY(90deg) translateZ(32px); }
+    .left   { background: #6366f1; transform: rotateY(-90deg) translateZ(32px); }
+    .top    { background: #a78bfa; transform: rotateX(90deg) translateZ(32px); }
+    .bottom { background: #1d4ed8; transform: rotateX(-90deg) translateZ(32px); }
+
+    @keyframes turn {
+      from { transform: rotateX(-18deg) rotateY(0deg); }
+      to { transform: rotateX(342deg) rotateY(360deg); }
+    }
+
+    .help {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+      margin-top: 14px;
+      color: #cbd5e1;
+    }
+
+    .keys { line-height: 1.8; }
+    kbd {
+      padding: 2px 7px;
+      border: 1px solid #52617e;
+      border-radius: 5px;
+      background: #18223a;
+      color: #fff;
+      font: inherit;
+      font-size: 0.9em;
+    }
+
+    button {
+      padding: 9px 14px;
+      border: 1px solid #6474a0;
+      border-radius: 8px;
+      color: white;
+      background: #283657;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:hover { background: #35466d; }
+    button:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
+
+    @media (max-width: 520px) {
+      body { padding: 16px; }
+      header { align-items: flex-start; flex-direction: column; }
+      .scene { min-height: 280px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>3D Cube Explorer</h1>
+      <div id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</div>
+    </header>
+
+    <div class="scene" aria-label="Three-dimensional scene. Use the keyboard to move the cube.">
+      <div class="camera">
+        <div class="floor"></div>
+        <div class="cube-wrap" id="cube-wrap" aria-hidden="true">
+          <div class="cube">
+            <div class="face front"></div>
+            <div class="face back"></div>
+            <div class="face right"></div>
+            <div class="face left"></div>
+            <div class="face top"></div>
+            <div class="face bottom"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="help">
+      <div class="keys">
+        Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> left/right,
+        <kbd>Q</kbd>/<kbd>E</kbd> up/down. <kbd>R</kbd> resets.
+      </div>
+      <button id="reset" type="button">Reset cube</button>
+    </div>
+  </main>
+
+  <script>
+    const cube = document.querySelector("#cube-wrap");
+    const positionDisplay = document.querySelector("#position");
+    const pressed = new Set();
+    const position = { x: 0, height: 0, z: 0 };
+    const limit = 190;
+    let previousTime = 0;
+
+    function updateDisplay() {
+      cube.style.setProperty("--x", `${position.x}px`);
+      cube.style.setProperty("--height", `${position.height}px`);
+      cube.style.setProperty("--z", `${position.z}px`);
+      positionDisplay.textContent = `X: ${Math.round(position.x)}  Y: ${Math.round(position.height)}  Z: ${Math.round(position.z)}`;
+    }
+
+    function reset() {
+      position.x = 0;
+      position.height = 0;
+      position.z = 0;
+      updateDisplay();
+    }
+
+    const movementKeys = new Set(["w", "a", "s", "d", "q", "e"]);
+
+    window.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
+      if (movementKeys.has(key)) {
+        event.preventDefault();
+        pressed.add(key);
+      } else if (key === "r") {
+        reset();
       }
     });
 
-    draw();
+    window.addEventListener("keyup", (event) => {
+      pressed.delete(event.key.toLowerCase());
+    });
+
+    window.addEventListener("blur", () => pressed.clear());
+    document.querySelector("#reset").addEventListener("click", reset);
+
+    function move(time) {
+      const elapsed = Math.min((time - previousTime) / 1000 || 0, 0.05);
+      previousTime = time;
+      const step = 180 * elapsed;
+      let changed = false;
+
+      if (pressed.has("a")) { position.x -= step; changed = true; }
+      if (pressed.has("d")) { position.x += step; changed = true; }
+      if (pressed.has("w")) { position.z -= step; changed = true; }
+      if (pressed.has("s")) { position.z += step; changed = true; }
+      if (pressed.has("q")) { position.height += step; changed = true; }
+      if (pressed.has("e")) { position.height -= step; changed = true; }
+
+      position.x = Math.max(-limit, Math.min(limit, position.x));
+      position.z = Math.max(-limit, Math.min(limit, position.z));
+      position.height = Math.max(0, Math.min(limit, position.height));
+      if (changed) updateDisplay();
+
+      requestAnimationFrame(move);
+    }
+
+    updateDisplay();
+    requestAnimationFrame(move);
   </script>
+</body>
 </html>
