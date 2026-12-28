@@ -30,10 +30,12 @@
 
     h1 { margin: 0; font-size: clamp(1.4rem, 4vw, 2rem); }
 
-    #position {
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
       color: #a5b4fc;
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
     }
 
     .scene {
@@ -52,6 +54,22 @@
       width: 100%;
       height: 100%;
     }
+
+    .crosshair {
+      position: absolute;
+      z-index: 1;
+      top: 50%;
+      left: 50%;
+      width: 5px;
+      height: 5px;
+      border: 1px solid #fff;
+      border-radius: 50%;
+      background: #16251e;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .crosshair[hidden] { display: none; }
 
     .pause-overlay {
       position: absolute;
@@ -123,15 +141,19 @@
   <main>
     <header>
       <h1>3D Fantasy Explorer</h1>
-      <div id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</div>
+      <div class="stats">
+        <span id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</span>
+        <span id="combat-status" aria-live="polite">City watch: 3</span>
+      </div>
     </header>
 
-    <div class="scene" aria-label="First-person p5.js scene. Click to play, move the mouse to look, and press Escape to pause.">
+    <div class="scene" aria-label="First-person p5.js scene. Click to play, left-click to attack guards, and press Escape to pause.">
       <div id="game"></div>
+      <div class="crosshair" id="crosshair" hidden aria-hidden="true"></div>
       <div class="pause-overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="pause-card">
           <h2 id="pause-title">Ready to explore?</h2>
-          <p id="pause-message">Click to capture the mouse. Move it to look around; press Escape to pause and release the cursor.</p>
+          <p id="pause-message">Click to capture the mouse. Move it to look around; left-click to swing your sword. Press Escape to pause.</p>
           <button id="play-button" type="button">Click to play</button>
         </div>
       </div>
@@ -141,7 +163,7 @@
       <div>
         Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> turn,
         <kbd>←</kbd>/<kbd>→</kbd> strafe, <kbd>Q</kbd>/<kbd>E</kbd> up/down.
-        Mouse to look; <kbd>Esc</kbd> pauses. <kbd>R</kbd> resets.
+        Left-click to attack; <kbd>Esc</kbd> pauses.
       </div>
       <button id="reset" type="button">Reset ranger</button>
     </div>
@@ -153,14 +175,23 @@
     const groundSize = 10000;
     const gridSpacing = 500;
     const baseFieldOfView = Math.PI / 3;
+    const attackDuration = 0.42;
+    const attackCooldownDuration = 0.55;
     const movementKeys = new Set(["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"]);
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
+    const guards = [
+      { x: -85, z: 390, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 105, z: 540, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
+      { x: 0, z: 730, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
+    ];
     let positionDisplay;
+    let combatStatus;
     let gameCanvas;
     let pauseOverlay;
     let pauseTitle;
     let pauseMessage;
     let playButton;
+    let crosshair;
     let isPaused = true;
     let hasStarted = false;
     let isMoving = false;
@@ -169,6 +200,8 @@
     let cameraPitch = 0.18;
     let cameraFieldOfView = baseFieldOfView;
     let springCamera;
+    let attackTime = 0;
+    let attackCooldown = 0;
     const pressedKeys = new Set();
 
     function setup() {
@@ -178,16 +211,19 @@
       gameCanvas = canvas.elt;
       pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
       positionDisplay = document.querySelector("#position");
+      combatStatus = document.querySelector("#combat-status");
       pauseOverlay = document.querySelector("#pause-overlay");
       pauseTitle = document.querySelector("#pause-title");
       pauseMessage = document.querySelector("#pause-message");
       playButton = document.querySelector("#play-button");
+      crosshair = document.querySelector("#crosshair");
 
       playButton.addEventListener("click", startGame);
       document.querySelector("#reset").addEventListener("click", resetPosition);
       document.addEventListener("pointerlockchange", handlePointerLockChange);
       document.addEventListener("pointerlockerror", handlePointerLockError);
       gameCanvas.addEventListener("mousemove", handleMouseLook);
+      gameCanvas.addEventListener("mousedown", handleAttack);
       window.addEventListener("keydown", handleKeyDown);
       window.addEventListener("keyup", handleKeyUp);
       window.addEventListener("blur", () => pressedKeys.clear());
@@ -198,6 +234,7 @@
       background(155, 199, 218);
       if (!isPaused) {
         moveExplorer();
+        updateCombat();
         updateCamera();
       } else if (!springCamera) {
         updateCamera();
@@ -206,7 +243,8 @@
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
       drawGround();
-      drawRangerHands();
+      drawGuards();
+      drawRangerHandsAndSword();
     }
 
     function startGame() {
@@ -237,6 +275,7 @@
     function setPaused(paused) {
       isPaused = paused;
       pauseOverlay.hidden = !paused;
+      crosshair.hidden = paused;
       pauseTitle.textContent = hasStarted ? "Paused" : "Ready to explore?";
       playButton.textContent = hasStarted ? "Resume" : "Click to play";
       if (paused) {
@@ -275,6 +314,38 @@
       if (isPaused || !hasStarted) return;
       cameraOrbit -= event.movementX * 0.0025;
       cameraPitch = constrain(cameraPitch + event.movementY * 0.0025, -0.45, 0.65);
+    }
+
+    function handleAttack(event) {
+      if (event.button !== 0 || isPaused || attackCooldown > 0) return;
+      event.preventDefault();
+      attackTime = attackDuration;
+      attackCooldown = attackCooldownDuration;
+
+      const yaw = position.yaw + cameraOrbit;
+      const forwardX = Math.sin(yaw);
+      const forwardZ = Math.cos(yaw);
+      let target = null;
+      let nearestDistance = Infinity;
+
+      for (const guard of guards) {
+        if (!guard.alive) continue;
+        const dx = guard.x - position.x;
+        const dz = guard.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        const facing = distance === 0 ? 1 : (dx * forwardX + dz * forwardZ) / distance;
+        if (distance <= 260 && Math.abs(position.height) < 110 && facing > 0.65 && distance < nearestDistance) {
+          target = guard;
+          nearestDistance = distance;
+        }
+      }
+
+      if (target) {
+        target.hp--;
+        target.flash = 0.16;
+        if (target.hp <= 0) target.alive = false;
+        updateCombatStatus();
+      }
     }
 
     function moveExplorer() {
@@ -324,6 +395,27 @@
       position.z = constrain(position.z, -bound, bound);
       position.height = constrain(position.height, 0, bound);
       if (isMoving) updatePositionDisplay();
+    }
+
+    function updateCombat() {
+      const elapsed = Math.min(deltaTime / 1000, 0.05);
+      attackTime = Math.max(0, attackTime - elapsed);
+      attackCooldown = Math.max(0, attackCooldown - elapsed);
+
+      for (const guard of guards) {
+        if (!guard.alive) continue;
+        guard.flash = Math.max(0, guard.flash - elapsed);
+        const dx = position.x - guard.x;
+        const dz = position.z - guard.z;
+        const distance = Math.hypot(dx, dz);
+        guard.yaw = Math.atan2(dx, dz);
+
+        if (distance > 100 && distance < 1000) {
+          const stride = Math.min(distance - 100, 48 * elapsed);
+          guard.x += (dx / distance) * stride;
+          guard.z += (dz / distance) * stride;
+        }
+      }
     }
 
     function updateCamera() {
@@ -386,13 +478,112 @@
       pop();
     }
 
-    function drawRangerHands() {
-      const viewYaw = position.yaw + cameraOrbit;
+    function drawGuards() {
+      for (const guard of guards) {
+        if (!guard.alive) continue;
+        push();
+        translate(guard.x, 0, guard.z);
+        rotateY(guard.yaw);
+
+        push();
+        translate(0, -1, 0);
+        rotateX(HALF_PI);
+        noStroke();
+        fill(25, 35, 27, 90);
+        ellipse(0, 0, 44, 28);
+        pop();
+
+        ambientMaterial(47, 57, 64);
+        push();
+        translate(-8, -21, 0);
+        box(13, 34, 18);
+        pop();
+        push();
+        translate(8, -21, 0);
+        box(13, 34, 18);
+        pop();
+
+        ambientMaterial(101, 72, 48);
+        push();
+        translate(-8, -4, 4);
+        box(17, 10, 27);
+        pop();
+        push();
+        translate(8, -4, 4);
+        box(17, 10, 27);
+        pop();
+
+        ambientMaterial(guard.flash > 0 ? 210 : 53, guard.flash > 0 ? 205 : 76, guard.flash > 0 ? 125 : 83);
+        push();
+        translate(0, -61, 0);
+        box(34, 43, 23);
+        pop();
+
+        ambientMaterial(155, 119, 66);
+        push();
+        translate(0, -55, 12);
+        box(18, 31, 2);
+        pop();
+        push();
+        translate(0, -39, 13);
+        box(36, 7, 3);
+        pop();
+
+        ambientMaterial(101, 72, 48);
+        push();
+        translate(-24, -61, 0);
+        box(13, 39, 17);
+        pop();
+        push();
+        translate(24, -61, 0);
+        box(13, 39, 17);
+        pop();
+
+        ambientMaterial(204, 170, 130);
+        push();
+        translate(0, -91, 2);
+        sphere(11);
+        pop();
+        ambientMaterial(85, 96, 99);
+        push();
+        translate(0, -100, 0);
+        ellipsoid(14, 8, 14);
+        pop();
+        push();
+        translate(0, -96, 8);
+        box(22, 4, 3);
+        pop();
+
+        ambientMaterial(95, 68, 42);
+        push();
+        translate(27, -56, 10);
+        cylinder(2.5, 72);
+        translate(0, -38, 0);
+        ambientMaterial(165, 142, 88);
+        sphere(4);
+        pop();
+
+        push();
+        translate(0, -119, 0);
+        ambientMaterial(30, 38, 34);
+        box(42, 5, 3);
+        const healthWidth = 38 * guard.hp / guard.maxHp;
+        translate(-21 + healthWidth / 2, 0, 2);
+        ambientMaterial(95, 190, 110);
+        box(healthWidth, 3, 3);
+        pop();
+        pop();
+      }
+    }
+
+    function drawRangerHandsAndSword() {
       const handBob = isMoving ? Math.sin(frameCount * 0.2) * 3 : 0;
+      const swingProgress = attackTime > 0 ? 1 - attackTime / attackDuration : 0;
+      const swordSwing = Math.sin(swingProgress * Math.PI) * 1.15;
 
       push();
       translate(springCamera.x, springCamera.y, springCamera.z);
-      rotateY(viewYaw);
+      rotateY(position.yaw + cameraOrbit);
       rotateX(-cameraPitch);
 
       push();
@@ -409,27 +600,42 @@
       pop();
 
       push();
-      translate(30, 85 + handBob, 58);
-      rotateZ(0.25);
+      translate(45, 110 + handBob, 94);
+      rotateZ(-swordSwing * 0.65);
+      rotateX(-0.12 + swordSwing * 0.22);
       ambientMaterial(43, 91, 57);
-      box(20, 76, 24);
-      translate(0, 33, 5);
-      ambientMaterial(120, 78, 47);
-      box(21, 13, 26);
-      translate(0, 12, 5);
-      ambientMaterial(61, 48, 37);
-      ellipsoid(10, 10, 14);
-      pop();
-
       push();
-      translate(39, 72 + handBob, 84);
-      ambientMaterial(115, 77, 43);
-      cylinder(3, 112);
-      translate(0, -57, 0);
-      ambientMaterial(181, 145, 79);
-      sphere(6);
+      translate(0, 26, 0);
+      box(19, 63, 23);
+      pop();
+      ambientMaterial(61, 48, 37);
+      push();
+      translate(0, 6, 7);
+      ellipsoid(11, 11, 14);
+      pop();
+      ambientMaterial(101, 72, 48);
+      push();
+      translate(0, -7, 0);
+      box(8, 34, 9);
+      pop();
+      ambientMaterial(177, 145, 89);
+      push();
+      translate(0, -25, 0);
+      box(36, 5, 11);
+      pop();
+      ambientMaterial(173, 190, 192);
+      push();
+      translate(0, -68, 0);
+      box(8, 82, 4);
+      translate(0, -45, 0);
+      cone(5, 14, 4);
       pop();
       pop();
+    }
+
+    function updateCombatStatus() {
+      const remaining = guards.filter((guard) => guard.alive).length;
+      combatStatus.textContent = remaining === 0 ? "Area clear!" : `City watch: ${remaining}`;
     }
 
     function updatePositionDisplay() {
@@ -444,8 +650,18 @@
       cameraOrbit = 0;
       cameraPitch = 0.18;
       cameraFieldOfView = baseFieldOfView;
+      attackTime = 0;
+      attackCooldown = 0;
       springCamera = null;
       pressedKeys.clear();
+      for (const guard of guards) {
+        guard.alive = true;
+        guard.hp = guard.maxHp;
+        guard.x = guard.spawnX ?? guard.x;
+        guard.z = guard.spawnZ ?? guard.z;
+        guard.flash = 0;
+      }
+      updateCombatStatus();
       updatePositionDisplay();
     }
 
