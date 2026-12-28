@@ -116,7 +116,9 @@
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
     const bound = 180;
-    const cameraDistance = 280;
+    const cameraDistance = 360;
+    const cameraShoulderOffset = 65;
+    const cameraLookAhead = 45;
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
     let positionDisplay;
     let isMoving = false;
@@ -186,12 +188,19 @@
 
     function updateCamera() {
       const targetY = -position.height - 72;
-      const cameraX = position.x - Math.sin(position.yaw) * cameraDistance;
-      const cameraY = targetY - 110;
-      const cameraZ = position.z - Math.cos(position.yaw) * cameraDistance;
+      const forwardX = Math.sin(position.yaw);
+      const forwardZ = Math.cos(position.yaw);
+      const rightX = Math.cos(position.yaw);
+      const rightZ = -Math.sin(position.yaw);
+      const targetX = position.x + forwardX * cameraLookAhead;
+      const targetZ = position.z + forwardZ * cameraLookAhead;
+      const cameraX = position.x - forwardX * cameraDistance + rightX * cameraShoulderOffset;
+      const cameraY = targetY - 140;
+      const cameraZ = position.z - forwardZ * cameraDistance + rightZ * cameraShoulderOffset;
+
       camera(
         cameraX, cameraY, cameraZ,
-        position.x, targetY, position.z,
+        targetX, targetY, targetZ,
         0, 1, 0
       );
     }
