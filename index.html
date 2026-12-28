@@ -145,7 +145,8 @@
       <h1>City of the Crown</h1>
       <div class="stats">
         <span id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</span>
-        <span id="combat-status" aria-live="polite">City watch: 3</span>
+        <span id="combat-status" aria-live="polite">City watch: 12</span>
+        <span id="player-health" aria-live="polite">Health: 120</span>
         <span id="objective" aria-live="polite">Defeat the guards and reach the throne</span>
       </div>
     </header>
@@ -164,7 +165,7 @@
 
     <div class="help">
       <div>
-        Follow the road to the city. Move: <kbd>W</kbd>/<kbd>S</kbd>, turn: <kbd>A</kbd>/<kbd>D</kbd>,
+        You landed on the beach. Move: <kbd>W</kbd>/<kbd>S</kbd>, turn: <kbd>A</kbd>/<kbd>D</kbd>,
         strafe: <kbd>←</kbd>/<kbd>→</kbd>. Left-click attacks; <kbd>Esc</kbd> pauses.
       </div>
       <button id="reset" type="button">Reset game</button>
@@ -180,13 +181,28 @@
     const baseFieldOfView = Math.PI / 3;
     const attackDuration = 0.42;
     const attackCooldownDuration = 0.55;
+    const maxPlayerHealth = 120;
+    const projectiles = [];
     const movementKeys = new Set(["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright"]);
     const position = { x: 0, height: 0, z: 0, yaw: 0 };
-    const guards = [
-      { x: -120, z: 1490, spawnX: -120, spawnZ: 1490, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 0, z: 1550, spawnX: 0, spawnZ: 1550, hp: 2, maxHp: 2, alive: true, yaw: Math.PI, flash: 0 },
-      { x: 120, z: 1490, spawnX: 120, spawnZ: 1490, hp: 3, maxHp: 3, alive: true, yaw: Math.PI, flash: 0 }
+    const guardStats = {
+      swordsman: { hp: 2, speed: 58, range: 105, damage: 8, cooldown: 1.5 },
+      shield: { hp: 4, speed: 38, range: 92, damage: 11, cooldown: 1.8 },
+      archer: { hp: 2, speed: 28, range: 650, damage: 7, cooldown: 2.3 },
+      captain: { hp: 6, speed: 62, range: 118, damage: 14, cooldown: 1.25 }
+    };
+    const guardSpawns = [
+      [-330, 1370, "swordsman"], [-110, 1470, "swordsman"], [110, 1470, "shield"], [330, 1370, "archer"],
+      [-700, 2040, "shield"], [700, 2040, "swordsman"], [-1050, 2440, "archer"], [1050, 2440, "swordsman"],
+      [-700, 2820, "shield"], [700, 2820, "archer"], [-150, 3260, "captain"], [150, 3260, "captain"]
     ];
+    const guards = guardSpawns.map(([x, z, type], index) => ({
+      x, z, spawnX: x, spawnZ: z, type,
+      hp: guardStats[type].hp, maxHp: guardStats[type].hp,
+      speed: guardStats[type].speed, range: guardStats[type].range,
+      damage: guardStats[type].damage, cooldown: guardStats[type].cooldown,
+      attackTimer: 0.5 + (index % 4) * 0.3, blockCooldown: 0, alive: true, yaw: Math.PI, flash: 0
+    }));
     const mountains = [
       { x: -4700, z: 6500, radius: 1000, height: 1900, snow: true },
       { x: -3600, z: 6800, radius: 800, height: 1500, snow: false },
@@ -200,6 +216,7 @@
     const cityBuildings = createCityBuildings();
     let positionDisplay;
     let combatStatus;
+    let playerHealthDisplay;
     let objectiveDisplay;
     let gameCanvas;
     let pauseOverlay;
@@ -210,6 +227,9 @@
     let isPaused = true;
     let hasStarted = false;
     let hasWon = false;
+    let hasLost = false;
+    let playerHealth = maxPlayerHealth;
+    let playerInvulnerability = 0;
     let isMoving = false;
     let isTranslating = false;
     let cameraOrbit = 0;
@@ -222,7 +242,7 @@
 
     function createCityBuildings() {
       const buildings = [];
-      const columns = [-980, -710, -440, 440, 710, 980];
+      const columns = [-1450, -1150, -850, -550, 550, 850, 1150, 1450];
       const palette = [[111, 99, 79], [127, 108, 81], [88, 98, 91], [135, 119, 91]];
       for (let row = 0; row < 4; row++) {
         for (let column = 0; column < columns.length; column++) {
@@ -248,6 +268,7 @@
       pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
       positionDisplay = document.querySelector("#position");
       combatStatus = document.querySelector("#combat-status");
+      playerHealthDisplay = document.querySelector("#player-health");
       objectiveDisplay = document.querySelector("#objective");
       pauseOverlay = document.querySelector("#pause-overlay");
       pauseTitle = document.querySelector("#pause-title");
@@ -281,15 +302,18 @@
       directionalLight(245, 238, 210, -0.5, -1, -0.6);
       pointLight(255, 224, 168, -120, -220, 180);
       drawGround();
+      drawOcean();
       drawRoad();
+      drawPirateShip();
       drawMountains();
       drawCity();
       drawGuards();
+      drawProjectiles();
       drawRangerHandsAndSword();
     }
 
     function startGame() {
-      if (hasWon) resetGame();
+      if (hasWon || hasLost) resetGame();
       if (!gameCanvas.requestPointerLock) {
         hasStarted = true;
         setPaused(false);
@@ -315,13 +339,15 @@
       isPaused = paused;
       pauseOverlay.hidden = !paused;
       crosshair.hidden = paused;
-      pauseTitle.textContent = hasWon ? "The throne is yours!" : hasStarted ? "Paused" : "Ready to explore?";
+      pauseTitle.textContent = hasWon ? "The throne is yours!" : hasLost ? "You were defeated" : hasStarted ? "Paused" : "Ready to explore?";
       pauseMessage.textContent = hasWon
         ? "You defeated the city watch and claimed the throne. Click below to begin again."
+        : hasLost
+          ? "The city watch overwhelmed you. Try again from the beach."
         : hasStarted
           ? "Press Escape to release the mouse. Click Resume to continue your journey."
           : "Click to capture the mouse. Move it to look around; left-click to swing your sword. Defeat the city watch and reach the throne. Press Escape to pause.";
-      playButton.textContent = hasWon ? "Play again" : hasStarted ? "Resume" : "Click to play";
+      playButton.textContent = hasWon || hasLost ? "Try again" : hasStarted ? "Resume" : "Click to play";
       if (paused) {
         pressedKeys.clear();
         isMoving = false;
@@ -364,7 +390,6 @@
       event.preventDefault();
       attackTime = attackDuration;
       attackCooldown = attackCooldownDuration;
-
       const yaw = position.yaw + cameraOrbit;
       const forwardX = Math.sin(yaw);
       const forwardZ = Math.cos(yaw);
@@ -376,17 +401,24 @@
         const dz = guard.z - position.z;
         const distance = Math.hypot(dx, dz);
         const facing = distance === 0 ? 1 : (dx * forwardX + dz * forwardZ) / distance;
-        if (distance <= 260 && Math.abs(position.height) < 110 && facing > 0.65 && distance < nearestDistance) {
+        if (distance <= 270 && position.height < 120 && facing > 0.65 && distance < nearestDistance) {
           target = guard;
           nearestDistance = distance;
         }
       }
-      if (target) {
-        target.hp--;
-        target.flash = 0.16;
-        if (target.hp <= 0) target.alive = false;
-        updateCombatStatus();
+      if (!target) return;
+      const dx = position.x - target.x;
+      const dz = position.z - target.z;
+      const targetFacing = (dx * Math.sin(target.yaw) + dz * Math.cos(target.yaw)) / Math.max(1, Math.hypot(dx, dz));
+      if (target.type === "shield" && target.blockCooldown <= 0 && targetFacing > 0.35) {
+        target.blockCooldown = 1.1;
+        combatStatus.textContent = "Shield blocked! Keep moving.";
+        return;
       }
+      target.hp--;
+      target.flash = 0.18;
+      if (target.hp <= 0) target.alive = false;
+      updateCombatStatus();
     }
 
     function moveExplorer() {
@@ -436,33 +468,97 @@
       const elapsed = Math.min(deltaTime / 1000, 0.05);
       attackTime = Math.max(0, attackTime - elapsed);
       attackCooldown = Math.max(0, attackCooldown - elapsed);
+      playerInvulnerability = Math.max(0, playerInvulnerability - elapsed);
+
       for (const guard of guards) {
         if (!guard.alive) continue;
         guard.flash = Math.max(0, guard.flash - elapsed);
+        guard.attackTimer = Math.max(0, guard.attackTimer - elapsed);
+        guard.blockCooldown = Math.max(0, guard.blockCooldown - elapsed);
         const dx = position.x - guard.x;
         const dz = position.z - guard.z;
         const distance = Math.hypot(dx, dz);
         guard.yaw = Math.atan2(dx, dz);
-        if (distance > 100 && distance < 1000) {
-          const stride = Math.min(distance - 100, 48 * elapsed);
-          guard.x += (dx / distance) * stride;
-          guard.z += (dz / distance) * stride;
+
+        if (guard.type === "archer") {
+          if (distance < 360 && distance > 1) {
+            guard.x -= (dx / distance) * guard.speed * elapsed;
+            guard.z -= (dz / distance) * guard.speed * elapsed;
+          } else if (distance > 520 && distance < 1200) {
+            guard.x += (dx / distance) * guard.speed * elapsed;
+            guard.z += (dz / distance) * guard.speed * elapsed;
+          }
+          if (distance < guard.range && guard.attackTimer <= 0) {
+            fireArrow(guard);
+            guard.attackTimer = guard.cooldown;
+          }
+        } else {
+          if (distance > guard.range * 0.8 && distance < 1400) {
+            const stride = Math.min(distance - guard.range * 0.8, guard.speed * elapsed);
+            guard.x += (dx / distance) * stride;
+            guard.z += (dz / distance) * stride;
+          }
+          if (distance <= guard.range && guard.attackTimer <= 0) {
+            guard.attackTimer = guard.cooldown;
+            takeDamage(guard.damage);
+          }
         }
       }
 
+      updateProjectiles(elapsed);
       const remaining = guards.filter((guard) => guard.alive).length;
       const throneDistance = Math.hypot(position.x - throne.x, position.z - throne.z);
-      if (!hasWon && throneDistance < 150) {
-        if (remaining === 0) {
-          hasWon = true;
-          updateCombatStatus();
-          setPaused(true);
-          if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
-          return;
-        }
-        objectiveDisplay.textContent = `Defeat ${remaining} guard${remaining === 1 ? "" : "s"} to claim the throne`;
-      } else {
+      if (!hasWon && !hasLost && throneDistance < 170 && remaining === 0) {
+        hasWon = true;
         updateCombatStatus();
+        setPaused(true);
+        if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
+        return;
+      }
+      updateCombatStatus(throneDistance);
+    }
+
+    function fireArrow(guard) {
+      const start = { x: guard.x, y: -82, z: guard.z };
+      const target = { x: position.x, y: -position.height - 105, z: position.z };
+      const dx = target.x - start.x;
+      const dy = target.y - start.y;
+      const dz = target.z - start.z;
+      const distance = Math.hypot(dx, dy, dz) || 1;
+      const speed = 620;
+      projectiles.push({
+        x: start.x, y: start.y, z: start.z,
+        vx: dx / distance * speed, vy: dy / distance * speed, vz: dz / distance * speed,
+        damage: guard.damage, life: 3
+      });
+    }
+
+    function updateProjectiles(elapsed) {
+      for (let index = projectiles.length - 1; index >= 0; index--) {
+        const projectile = projectiles[index];
+        projectile.x += projectile.vx * elapsed;
+        projectile.y += projectile.vy * elapsed;
+        projectile.z += projectile.vz * elapsed;
+        projectile.life -= elapsed;
+        const distance = Math.hypot(projectile.x - position.x, projectile.y + position.height + 105, projectile.z - position.z);
+        if (distance < 45) {
+          takeDamage(projectile.damage);
+          projectiles.splice(index, 1);
+        } else if (projectile.life <= 0) {
+          projectiles.splice(index, 1);
+        }
+      }
+    }
+
+    function takeDamage(amount) {
+      if (playerInvulnerability > 0 || hasWon || hasLost) return;
+      playerHealth = Math.max(0, playerHealth - amount);
+      playerInvulnerability = 0.7;
+      updateCombatStatus();
+      if (playerHealth === 0) {
+        hasLost = true;
+        setPaused(true);
+        if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
       }
     }
 
@@ -501,13 +597,13 @@
       translate(0, 2, 0);
       rotateX(HALF_PI);
       noStroke();
-      ambientMaterial(83, 117, 68);
+      ambientMaterial(190, 160, 111);
       plane(groundSize, groundSize);
       pop();
 
       const gridLimit = groundSize / 2;
       push();
-      stroke(102, 132, 82);
+      stroke(207, 180, 135);
       strokeWeight(1);
       for (let value = -gridLimit; value <= gridLimit; value += gridSpacing) {
         line(value, 1, -gridLimit, value, 1, gridLimit);
@@ -516,14 +612,54 @@
       pop();
     }
 
+    function drawOcean() {
+      push();
+      translate(0, 1, -2625);
+      rotateX(HALF_PI);
+      noStroke();
+      ambientMaterial(38, 119, 157);
+      plane(groundSize, 4750);
+      pop();
+      push();
+      stroke(120, 190, 205);
+      strokeWeight(2);
+      for (let z = -4700; z < -300; z += 330) line(-groundSize / 2, 0, z, groundSize / 2, 0, z + 35);
+      pop();
+    }
+
+    function drawPirateShip() {
+      const x = 610;
+      const z = -145;
+      drawBlock(x, -48, z, 300, 82, 420, [65, 43, 31]);
+      drawBlock(x, -91, z, 260, 8, 365, [127, 83, 48]);
+      drawBlock(x, -54, z + 238, 190, 68, 105, [72, 47, 33]);
+      drawBlock(x, -55, z - 220, 205, 70, 95, [72, 47, 33]);
+      drawBlock(x, -97, z, 18, 8, 330, [155, 112, 63]);
+      push();
+      translate(x, -300, z);
+      ambientMaterial(78, 53, 34);
+      cylinder(8, 420, 8, 1);
+      pop();
+      drawBlock(x + 78, -292, z - 15, 8, 225, 170, [220, 205, 166]);
+      drawBlock(x + 58, -168, z - 15, 7, 110, 120, [188, 180, 145]);
+      drawBlock(x + 13, -520, z, 65, 34, 5, [133, 46, 42]);
+      drawBlock(x + 6, -500, z, 4, 55, 4, [70, 47, 35]);
+      push();
+      stroke(87, 61, 42);
+      strokeWeight(3);
+      line(x, -490, z, x - 135, -90, z + 160);
+      line(x, -490, z, x + 135, -90, z - 150);
+      pop();
+      drawBlock(x - 210, -7, z + 165, 95, 12, 260, [122, 83, 50]);
+      drawBlock(x - 210, -1, z + 165, 102, 4, 12, [177, 139, 84]);
+    }
+
     function drawRoad() {
       drawBlock(0, 0.5, 1900, 480, 1, 3900, [132, 115, 86]);
       push();
       stroke(183, 159, 119);
       strokeWeight(2);
-      for (let z = 100; z < 3800; z += 180) {
-        line(-7, 0, z, 7, 0, z);
-      }
+      for (let z = 100; z < 3800; z += 180) line(-7, 0, z, 7, 0, z);
       pop();
     }
 
@@ -547,31 +683,29 @@
     function drawCity() {
       const stone = [91, 94, 86];
       const darkStone = [62, 70, 71];
-
-      drawBlock(-805, -95, 1700, 1010, 190, 80, stone);
-      drawBlock(805, -95, 1700, 1010, 190, 80, stone);
-      drawBlock(0, -224, 1700, 650, 62, 86, darkStone);
-      drawBlock(-1300, -105, 2800, 90, 210, 2200, stone);
-      drawBlock(1300, -105, 2800, 90, 210, 2200, stone);
-      drawBlock(-760, -100, 3900, 980, 200, 90, stone);
-      drawBlock(760, -100, 3900, 980, 200, 90, stone);
-
-      drawTower(-1260, 1700, 310, 78);
-      drawTower(1260, 1700, 310, 78);
-      drawTower(-310, 1700, 270, 68);
-      drawTower(310, 1700, 270, 68);
-      drawTower(-1260, 3900, 330, 82);
-      drawTower(1260, 3900, 330, 82);
-
+      drawBlock(-1150, -100, 1700, 1200, 200, 90, stone);
+      drawBlock(1150, -100, 1700, 1200, 200, 90, stone);
+      drawBlock(0, -230, 1700, 1120, 60, 96, darkStone);
+      drawBlock(-1750, -110, 2800, 100, 220, 2200, stone);
+      drawBlock(1750, -110, 2800, 100, 220, 2200, stone);
+      drawBlock(-1100, -105, 3900, 1300, 210, 100, stone);
+      drawBlock(1100, -105, 3900, 1300, 210, 100, stone);
+      drawTower(-1710, 1700, 340, 88);
+      drawTower(1710, 1700, 340, 88);
+      drawTower(-550, 1700, 300, 74);
+      drawTower(550, 1700, 300, 74);
+      drawTower(-1710, 3900, 360, 90);
+      drawTower(1710, 3900, 360, 90);
+      for (let x = -1680; x <= 1680; x += 180) {
+        if (Math.abs(x) > 600) drawBlock(x, -222, 1700, 55, 44, 55, stone);
+      }
       for (const building of cityBuildings) drawBuilding(building);
-
       const palace = [116, 104, 78];
       drawBlock(-350, -205, 3050, 330, 410, 130, palace);
       drawBlock(350, -205, 3050, 330, 410, 130, palace);
       drawBlock(0, -425, 3050, 720, 75, 150, [91, 78, 60]);
       drawTower(-540, 3050, 530, 104);
       drawTower(540, 3050, 530, 104);
-
       drawThrone();
     }
 
@@ -636,41 +770,66 @@
         push();
         translate(guard.x, 0, guard.z);
         rotateY(guard.yaw);
-
         push();
         translate(0, -1, 0);
         rotateX(HALF_PI);
         noStroke();
         fill(25, 35, 27, 90);
-        ellipse(0, 0, 44, 28);
+        ellipse(0, 0, 48, 30);
         pop();
 
-        ambientMaterial(47, 57, 64);
+        const tunic = guard.flash > 0 ? [225, 210, 140] : guard.type === "captain" ? [118, 48, 43] : guard.type === "archer" ? [61, 94, 66] : [53, 76, 83];
         drawBlock(-8, -21, 0, 13, 34, 18, [47, 57, 64]);
         drawBlock(8, -21, 0, 13, 34, 18, [47, 57, 64]);
         drawBlock(-8, -4, 4, 17, 10, 27, [101, 72, 48]);
         drawBlock(8, -4, 4, 17, 10, 27, [101, 72, 48]);
-
-        const tunic = guard.flash > 0 ? [210, 205, 125] : [53, 76, 83];
-        drawBlock(0, -61, 0, 34, 43, 23, tunic);
+        drawBlock(0, -61, 0, guard.type === "captain" ? 40 : 34, 43, 23, tunic);
         drawBlock(0, -55, 12, 18, 31, 2, [155, 119, 66]);
         drawBlock(0, -39, 13, 36, 7, 3, [155, 119, 66]);
         drawBlock(-24, -61, 0, 13, 39, 17, [101, 72, 48]);
         drawBlock(24, -61, 0, 13, 39, 17, [101, 72, 48]);
         drawBlock(0, -91, 2, 19, 21, 18, [204, 170, 130]);
-        drawBlock(0, -100, 0, 26, 14, 25, [85, 96, 99]);
-        drawBlock(0, -96, 13, 22, 4, 3, [64, 74, 75]);
-        drawBlock(27, -56, 10, 7, 72, 7, [95, 68, 42]);
+        drawBlock(0, -100, 0, guard.type === "captain" ? 30 : 26, 14, 25, guard.type === "archer" ? [73, 84, 58] : [85, 96, 99]);
+
+        if (guard.type === "shield" || guard.type === "captain") {
+          drawBlock(-30, -59, 12, 12, 48, 34, guard.type === "captain" ? [138, 88, 54] : [82, 104, 111]);
+          drawBlock(-30, -59, 31, 4, 39, 2, [171, 142, 84]);
+        }
+        if (guard.type === "archer") {
+          push();
+          translate(29, -62, 10);
+          noFill();
+          stroke(126, 80, 45);
+          strokeWeight(4);
+          arc(0, 0, 36, 50, -HALF_PI, HALF_PI);
+          stroke(211, 198, 163);
+          strokeWeight(1);
+          line(0, -25, 0, 0, 25, 0);
+          pop();
+        } else {
+          drawBlock(28, -58, 10, 7, 76, 7, [95, 68, 42]);
+        }
+        if (guard.type === "captain") drawBlock(0, -109, 12, 34, 5, 4, [205, 166, 77]);
 
         push();
-        translate(0, -119, 0);
+        translate(0, -128, 0);
         ambientMaterial(30, 38, 34);
-        box(42, 5, 3);
-        const healthWidth = 38 * guard.hp / guard.maxHp;
-        translate(-21 + healthWidth / 2, 0, 2);
+        box(48, 6, 3);
+        const healthWidth = 44 * guard.hp / guard.maxHp;
+        translate(-24 + healthWidth / 2, 0, 2);
         ambientMaterial(95, 190, 110);
-        box(healthWidth, 3, 3);
+        box(healthWidth, 4, 3);
         pop();
+        pop();
+      }
+    }
+
+    function drawProjectiles() {
+      for (const projectile of projectiles) {
+        push();
+        translate(projectile.x, projectile.y, projectile.z);
+        ambientMaterial(218, 201, 156);
+        sphere(5);
         pop();
       }
     }
@@ -732,46 +891,20 @@
       pop();
     }
 
-    function updateCombat() {
-      const elapsed = Math.min(deltaTime / 1000, 0.05);
-      attackTime = Math.max(0, attackTime - elapsed);
-      attackCooldown = Math.max(0, attackCooldown - elapsed);
-      for (const guard of guards) {
-        if (!guard.alive) continue;
-        guard.flash = Math.max(0, guard.flash - elapsed);
-        const dx = position.x - guard.x;
-        const dz = position.z - guard.z;
-        const distance = Math.hypot(dx, dz);
-        guard.yaw = Math.atan2(dx, dz);
-        if (distance > 100 && distance < 1000) {
-          const stride = Math.min(distance - 100, 48 * elapsed);
-          guard.x += (dx / distance) * stride;
-          guard.z += (dz / distance) * stride;
-        }
-      }
-
-      const remaining = guards.filter((guard) => guard.alive).length;
-      const throneDistance = Math.hypot(position.x - throne.x, position.z - throne.z);
-      if (!hasWon && throneDistance < 150 && remaining === 0) {
-        hasWon = true;
-        updateCombatStatus();
-        setPaused(true);
-        if (document.pointerLockElement === gameCanvas) document.exitPointerLock();
-        return;
-      }
-      updateCombatStatus(throneDistance);
-    }
-
     function updateCombatStatus(throneDistance = Infinity) {
       const remaining = guards.filter((guard) => guard.alive).length;
+      playerHealthDisplay.textContent = `Health: ${playerHealth}`;
       if (hasWon) {
         combatStatus.textContent = "Throne claimed!";
         objectiveDisplay.textContent = "You rule the city";
-      } else if (throneDistance < 150 && remaining > 0) {
-        combatStatus.textContent = `City watch: ${remaining}`;
+      } else if (hasLost) {
+        combatStatus.textContent = "Defeated";
+        objectiveDisplay.textContent = "Restart from the beach";
+      } else if (throneDistance < 170 && remaining > 0) {
+        combatStatus.textContent = `Guards left: ${remaining}`;
         objectiveDisplay.textContent = `Defeat ${remaining} guard${remaining === 1 ? "" : "s"} to claim the throne`;
       } else {
-        combatStatus.textContent = remaining > 0 ? `City watch: ${remaining}` : "City watch defeated";
+        combatStatus.textContent = `Guards left: ${remaining}`;
         objectiveDisplay.textContent = remaining > 0 ? "Defeat the guards and reach the throne" : "Reach the throne to take over";
       }
     }
@@ -790,14 +923,20 @@
       cameraFieldOfView = baseFieldOfView;
       attackTime = 0;
       attackCooldown = 0;
+      playerHealth = maxPlayerHealth;
+      playerInvulnerability = 0;
       hasWon = false;
+      hasLost = false;
       springCamera = null;
+      projectiles.length = 0;
       pressedKeys.clear();
       for (const guard of guards) {
         guard.alive = true;
         guard.hp = guard.maxHp;
         guard.x = guard.spawnX;
         guard.z = guard.spawnZ;
+        guard.attackTimer = 0.5;
+        guard.blockCooldown = 0;
         guard.flash = 0;
       }
       updateCombatStatus();
