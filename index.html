@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Cube Explorer</title>
+  <title>3D Cube Explorer - p5.js</title>
   <style>
     * { box-sizing: border-box; }
 
@@ -40,77 +40,16 @@
       height: min(62vh, 500px);
       min-height: 300px;
       overflow: hidden;
-      position: relative;
       border: 1px solid #293454;
       border-radius: 16px;
       background: radial-gradient(ellipse at 50% 38%, #202b49 0%, #10182d 55%, #0b1020 100%);
-      perspective: 900px;
-      perspective-origin: 50% 48%;
       box-shadow: 0 20px 60px #0008;
     }
 
-    .camera {
-      position: absolute;
-      inset: 0;
-      transform-style: preserve-3d;
-      transform: rotateX(-55deg) rotateY(-12deg);
-    }
-
-    .floor {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 800px;
-      height: 800px;
-      border: 1px solid #50618b;
-      background-color: #131d35;
-      background-image:
-        linear-gradient(#344363 1px, transparent 1px),
-        linear-gradient(90deg, #344363 1px, transparent 1px);
-      background-size: 40px 40px;
-      transform: translate(-50%, -50%) rotateX(90deg);
-      transform-style: preserve-3d;
-    }
-
-    .cube-wrap {
-      --x: 0px;
-      --height: 0px;
-      --z: 0px;
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 64px;
-      height: 64px;
-      transform-style: preserve-3d;
-      transform: translate3d(calc(var(--x) - 32px), calc(-32px - var(--height)), var(--z));
-    }
-
-    .cube {
-      position: absolute;
-      inset: 0;
-      transform-style: preserve-3d;
-      animation: turn 9s linear infinite;
-    }
-
-    .face {
-      position: absolute;
-      width: 64px;
-      height: 64px;
-      border: 2px solid #dbeafe;
-      backface-visibility: visible;
-      opacity: 0.94;
-    }
-
-    .front  { background: #38bdf8; transform: translateZ(32px); }
-    .back   { background: #2563eb; transform: rotateY(180deg) translateZ(32px); }
-    .right  { background: #8b5cf6; transform: rotateY(90deg) translateZ(32px); }
-    .left   { background: #6366f1; transform: rotateY(-90deg) translateZ(32px); }
-    .top    { background: #a78bfa; transform: rotateX(90deg) translateZ(32px); }
-    .bottom { background: #1d4ed8; transform: rotateX(-90deg) translateZ(32px); }
-
-    @keyframes turn {
-      from { transform: rotateX(-18deg) rotateY(0deg); }
-      to { transform: rotateX(342deg) rotateY(360deg); }
+    #game, #game canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
     }
 
     .help {
@@ -121,9 +60,9 @@
       gap: 12px 20px;
       margin-top: 14px;
       color: #cbd5e1;
+      line-height: 1.8;
     }
 
-    .keys { line-height: 1.8; }
     kbd {
       padding: 2px 7px;
       border: 1px solid #52617e;
@@ -161,95 +100,116 @@
       <div id="position" aria-live="polite">X: 0 &nbsp; Y: 0 &nbsp; Z: 0</div>
     </header>
 
-    <div class="scene" aria-label="Three-dimensional scene. Use the keyboard to move the cube.">
-      <div class="camera">
-        <div class="floor"></div>
-        <div class="cube-wrap" id="cube-wrap" aria-hidden="true">
-          <div class="cube">
-            <div class="face front"></div>
-            <div class="face back"></div>
-            <div class="face right"></div>
-            <div class="face left"></div>
-            <div class="face top"></div>
-            <div class="face bottom"></div>
-          </div>
-        </div>
-      </div>
+    <div class="scene" aria-label="Three-dimensional p5.js scene. Use the keyboard to move the cube.">
+      <div id="game"></div>
     </div>
 
     <div class="help">
-      <div class="keys">
+      <div>
         Move: <kbd>W</kbd>/<kbd>S</kbd> forward/back, <kbd>A</kbd>/<kbd>D</kbd> left/right,
-        <kbd>Q</kbd>/<kbd>E</kbd> up/down. <kbd>R</kbd> resets.
+        <kbd>Q</kbd>/<kbd>E</kbd> up/down. Drag to rotate the view. <kbd>R</kbd> resets.
       </div>
       <button id="reset" type="button">Reset cube</button>
     </div>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.10/lib/p5.min.js"></script>
   <script>
-    const cube = document.querySelector("#cube-wrap");
-    const positionDisplay = document.querySelector("#position");
-    const pressed = new Set();
+    const cubeSize = 56;
+    const bound = 180;
     const position = { x: 0, height: 0, z: 0 };
-    const limit = 190;
-    let previousTime = 0;
+    let positionDisplay;
 
-    function updateDisplay() {
-      cube.style.setProperty("--x", `${position.x}px`);
-      cube.style.setProperty("--height", `${position.height}px`);
-      cube.style.setProperty("--z", `${position.z}px`);
+    function setup() {
+      const scene = document.querySelector(".scene");
+      const canvas = createCanvas(scene.clientWidth, scene.clientHeight, WEBGL);
+      canvas.parent("game");
+      pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
+      camera(0, -280, 520, 0, 0, 0, 0, 1, 0);
+      positionDisplay = document.querySelector("#position");
+      document.querySelector("#reset").addEventListener("click", resetPosition);
+    }
+
+    function draw() {
+      background(12, 18, 35);
+      orbitControl(1, 1, 0.1);
+      ambientLight(95);
+      directionalLight(235, 240, 255, -0.5, -1, -0.6);
+      pointLight(95, 165, 255, 0, -180, 220);
+      moveCube();
+      drawGrid();
+      drawCube();
+    }
+
+    function moveCube() {
+      const step = Math.min(deltaTime / 1000, 0.05) * 180;
+      let changed = false;
+
+      if (keyIsDown(65)) { position.x -= step; changed = true; }
+      if (keyIsDown(68)) { position.x += step; changed = true; }
+      if (keyIsDown(87)) { position.z -= step; changed = true; }
+      if (keyIsDown(83)) { position.z += step; changed = true; }
+      if (keyIsDown(81)) { position.height += step; changed = true; }
+      if (keyIsDown(69)) { position.height -= step; changed = true; }
+
+      position.x = constrain(position.x, -bound, bound);
+      position.z = constrain(position.z, -bound, bound);
+      position.height = constrain(position.height, 0, bound);
+      if (changed) updatePositionDisplay();
+    }
+
+    function drawGrid() {
+      push();
+      strokeWeight(1);
+      for (let value = -200; value <= 200; value += 40) {
+        stroke(48, 64, 96);
+        line(value, 0, -200, value, 0, 200);
+        line(-200, 0, value, 200, 0, value);
+      }
+      strokeWeight(2);
+      stroke(248, 113, 113);
+      line(-200, 0, 0, 200, 0, 0);
+      stroke(96, 220, 160);
+      line(0, 0, 0, 0, -200, 0);
+      stroke(96, 165, 250);
+      line(0, 0, -200, 0, 0, 200);
+      pop();
+    }
+
+    function drawCube() {
+      push();
+      translate(position.x, -cubeSize / 2 - position.height, position.z);
+      rotateX(frameCount * 0.008);
+      rotateY(frameCount * 0.012);
+      ambientMaterial(55, 155, 245);
+      specularMaterial(220);
+      shininess(70);
+      stroke(225, 240, 255);
+      strokeWeight(1.5);
+      box(cubeSize);
+      pop();
+    }
+
+    function updatePositionDisplay() {
       positionDisplay.textContent = `X: ${Math.round(position.x)}  Y: ${Math.round(position.height)}  Z: ${Math.round(position.z)}`;
     }
 
-    function reset() {
+    function resetPosition() {
       position.x = 0;
       position.height = 0;
       position.z = 0;
-      updateDisplay();
+      updatePositionDisplay();
     }
 
-    const movementKeys = new Set(["w", "a", "s", "d", "q", "e"]);
-
-    window.addEventListener("keydown", (event) => {
-      const key = event.key.toLowerCase();
-      if (movementKeys.has(key)) {
-        event.preventDefault();
-        pressed.add(key);
-      } else if (key === "r") {
-        reset();
-      }
-    });
-
-    window.addEventListener("keyup", (event) => {
-      pressed.delete(event.key.toLowerCase());
-    });
-
-    window.addEventListener("blur", () => pressed.clear());
-    document.querySelector("#reset").addEventListener("click", reset);
-
-    function move(time) {
-      const elapsed = Math.min((time - previousTime) / 1000 || 0, 0.05);
-      previousTime = time;
-      const step = 180 * elapsed;
-      let changed = false;
-
-      if (pressed.has("a")) { position.x -= step; changed = true; }
-      if (pressed.has("d")) { position.x += step; changed = true; }
-      if (pressed.has("w")) { position.z -= step; changed = true; }
-      if (pressed.has("s")) { position.z += step; changed = true; }
-      if (pressed.has("q")) { position.height += step; changed = true; }
-      if (pressed.has("e")) { position.height -= step; changed = true; }
-
-      position.x = Math.max(-limit, Math.min(limit, position.x));
-      position.z = Math.max(-limit, Math.min(limit, position.z));
-      position.height = Math.max(0, Math.min(limit, position.height));
-      if (changed) updateDisplay();
-
-      requestAnimationFrame(move);
+    function keyPressed() {
+      if (key.toLowerCase() === "r") resetPosition();
+      return false;
     }
 
-    updateDisplay();
-    requestAnimationFrame(move);
+    function windowResized() {
+      const scene = document.querySelector(".scene");
+      resizeCanvas(scene.clientWidth, scene.clientHeight);
+    }
   </script>
 </body>
 </html>
